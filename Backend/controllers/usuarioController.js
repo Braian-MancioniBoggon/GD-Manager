@@ -35,10 +35,15 @@ dejaSinAdministrador,
 } =
 require("../utils/privilegios");
 
+const {
+errorDePassword,
+} =
+require("../utils/contrasenas");
+
 const INTENTOS_POR_USUARIO = 5;
 const INTENTOS_POR_EQUIPO = 30;
 
-const LARGO_MINIMO_PASSWORD = 6;
+
 
 const SIN_ADMINISTRADOR =
 "El sistema debe conservar al menos un administrador activo que gestione usuarios y roles";
@@ -73,18 +78,7 @@ function esTexto(valor) {
   );
 }
 
-// bcrypt ignora lo que pase de 72 bytes.
-function errorDePassword(password) {
-  if (
-    typeof password !== "string" ||
-    password.length < LARGO_MINIMO_PASSWORD ||
-    Buffer.byteLength(password) > 72
-  ) {
-    return `La contraseña debe tener entre ${LARGO_MINIMO_PASSWORD} y 72 caracteres`;
-  }
 
-  return null;
-}
 
 function sonPermisosValidos(permisos) {
   return (

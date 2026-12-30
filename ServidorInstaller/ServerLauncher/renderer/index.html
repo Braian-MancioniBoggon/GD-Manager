@@ -248,6 +248,59 @@
 
             </button>
 
+            <button id="btn-administrador" class="option-button">
+
+              <span class="option-icon">
+                👤
+              </span>
+
+              <span>
+                Crear el primer administrador
+              </span>
+
+            </button>
+
+            <form id="form-administrador" class="option-form" hidden>
+
+              <p>
+                Solo para una instalación nueva, sin usuarios.
+              </p>
+
+              <input
+                id="admin-nombre"
+                placeholder="Nombre"
+                aria-label="Nombre"
+                autocomplete="off"
+                required
+              >
+
+              <input
+                id="admin-password"
+                type="password"
+                placeholder="Contraseña (mínimo 6 caracteres)"
+                aria-label="Contraseña"
+                autocomplete="new-password"
+                minlength="6"
+                required
+              >
+
+              <input
+                id="admin-repetir"
+                type="password"
+                placeholder="Repetir contraseña"
+                aria-label="Repetir contraseña"
+                autocomplete="new-password"
+                required
+              >
+
+              <button type="submit">
+                Crear
+              </button>
+
+              <p id="admin-mensaje" role="status"></p>
+
+            </form>
+
             <button id="btn-vcredist" class="option-button">
 
               <span class="option-icon">

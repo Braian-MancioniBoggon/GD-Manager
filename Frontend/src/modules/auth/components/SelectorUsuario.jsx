@@ -24,6 +24,7 @@ import { logo } from "../../../shared/assets";
 
 export default function SelectorUsuario() {
   const [usuarios, setUsuarios] = useState([]);
+  const [sinUsuarios, setSinUsuarios] = useState(false);
   const [usuarioSeleccionado, setUsuarioSeleccionado] = useState(null);
 
   const loginModal = useDisclosure();
@@ -49,6 +50,10 @@ export default function SelectorUsuario() {
 
     setUsuarios(
       data
+    );
+
+    setSinUsuarios(
+      data.length === 0
     );
 
   } catch (error) {
@@ -114,6 +119,17 @@ export default function SelectorUsuario() {
 
           </VStack>
         </ScaleFade>
+
+        {sinUsuarios && (
+          <Text
+            color="gray.300"
+            textAlign="center"
+            maxW="420px"
+          >
+            Todavía no hay usuarios. En la PC del servidor, abrí Stock Papel
+            Server y elegí Sistema → Crear el primer administrador.
+          </Text>
+        )}
 
         {/* USUARIOS */}
 

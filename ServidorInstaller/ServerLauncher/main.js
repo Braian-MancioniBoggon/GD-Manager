@@ -10,11 +10,25 @@ const {
 } = require("electron");
 
 const {
-  spawn
+  spawn,
+  spawnSync
 } = require("child_process");
 
 const path = require("path");
 const fs = require("fs");
+
+const {
+  PUERTO_MONGO,
+  DATOS_MONGO,
+  RESPALDOS,
+  ENTORNO_BACKEND
+} = require(
+  path.join(
+    obtenerBaseServidor(),
+    "Tools",
+    "configuracion.js"
+  )
+);
 
 
 // ========================================
@@ -476,15 +490,30 @@ function iniciarServidor() {
         windowsHide:
           true,
 
+        // Si esta aplicación falla, Windows mataría a sus procesos
+        // en el acto. Así, el servidor alcanza a cerrarse en orden.
+        detached:
+          true,
+
+        env: {
+          ...process.env,
+          STOCK_PAPEL_CONTROLADO: "1"
+        },
+
         stdio: [
-          "ignore",
+          "pipe",
           "pipe",
           "pipe"
         ]
 
       }
-
     );
+
+  // Si el proceso ya terminó, no hay a quién avisarle.
+  servidor.stdin.on(
+    "error",
+    () => {}
+  );
 
 
   // ======================================
@@ -519,7 +548,7 @@ function iniciarServidor() {
 
       if (
         texto.includes(
-          "Servidor ejecutándose"
+          "Stock Papel Server listo."
         )
       ) {
 
@@ -641,18 +670,60 @@ function detenerServidor() {
   }
 
 
-  escribirLog(
-    "Deteniendo Stock Papel Server..."
-  );
+  apagarServidor();
 
+}
+
+
+// Cierre ordenado: start-server.js detiene primero el backend
+// y después MongoDB. En Windows, matar el proceso los corta de golpe.
+async function apagarServidor() {
+
+  const proceso =
+    servidor;
+
+  if (!proceso) {
+    return;
+  }
 
   cerrando =
     true;
 
-
-  servidor.kill(
-    "SIGTERM"
+  escribirLog(
+    "Deteniendo Stock Papel Server..."
   );
+
+  proceso.stdin.end();
+
+  await esperarProceso(
+    proceso,
+    60000
+  );
+
+  if (
+    proceso.exitCode === null &&
+    proceso.signalCode === null
+  ) {
+
+    escribirLog(
+      "El servidor no respondió: se fuerza el cierre."
+    );
+
+    spawnSync(
+      "taskkill",
+      [
+        "/PID",
+        String(proceso.pid),
+        "/T",
+        "/F"
+      ],
+      {
+        windowsHide:
+          true
+      }
+    );
+
+  }
 
 }
 
@@ -798,19 +869,7 @@ async function desinstalarServidor() {
   // DETENER SERVIDOR
   // --------------------------------------
 
-  if (servidor) {
-
-    cerrando =
-      true;
-
-    servidor.kill(
-      "SIGTERM"
-    );
-
-    servidor =
-      null;
-
-  }
+  await apagarServidor();
 
 
   // --------------------------------------
@@ -1141,12 +1200,7 @@ async function importarBaseDatos() {
 
 
   const MONGO_DATA =
-    path.join(
-      process.env.ProgramData ||
-        "C:\\ProgramData",
-      "Stock Papel Server",
-      "data"
-    );
+    DATOS_MONGO;
 
 
   // ======================================
@@ -1338,7 +1392,8 @@ async function importarBaseDatos() {
 
         detail:
           "La base de datos actual de Stock Papel será reemplazada por el backup seleccionado.\n\n" +
-          "Esta operación no se puede deshacer.",
+          "Antes de reemplazarla se guarda una copia automática en:\n" +
+          RESPALDOS,
 
         buttons: [
           "Cancelar",
@@ -1401,31 +1456,38 @@ async function importarBaseDatos() {
   // DETENER SERVIDOR PRINCIPAL
   // ======================================
 
-  escribirLog(
-    "Deteniendo Stock Papel Server..."
-  );
+  await apagarServidor();
+
+  servidor =
+    null;
 
 
-  if (servidor) {
+  // Con otro MongoDB en el puerto, la importación
+  // reemplazaría los datos de esa otra base.
 
-    cerrando =
-      true;
+  if (
+    await comprobarPuertoMongo()
+  ) {
 
+    const mensaje =
+      "No se importó nada: otro programa está usando el puerto " +
+      PUERTO_MONGO +
+      " (puede ser otro MongoDB instalado en esta PC).";
 
-    try {
+    escribirLog(
+      mensaje
+    );
 
-      servidor.kill(
-        "SIGTERM"
-      );
+    actualizarEstado(
+      "error"
+    );
 
-    } catch {}
+    dialog.showErrorBox(
+      "Stock Papel Server",
+      mensaje
+    );
 
-
-    await esperarSalidaServidor();
-
-
-    servidor =
-      null;
+    return false;
 
   }
 
@@ -1442,8 +1504,18 @@ async function importarBaseDatos() {
   let mongoTemporal =
     null;
 
+  let respaldo =
+    null;
+
 
   try {
+
+    fs.mkdirSync(
+      MONGO_DATA,
+      {
+        recursive: true
+      }
+    );
 
     mongoTemporal =
       spawn(
@@ -1458,11 +1530,10 @@ async function importarBaseDatos() {
           "127.0.0.1",
 
           "--port",
-          "27017"
+          String(PUERTO_MONGO)
         ],
 
         {
-
           cwd:
             BASE,
 
@@ -1514,11 +1585,50 @@ async function importarBaseDatos() {
     // ESPERAR MONGODB
     // ====================================
 
-    await esperarMongoDBTemporal();
+    await esperarMongoDBTemporal(
+      mongoTemporal
+    );
 
 
     escribirLog(
       "MongoDB temporal disponible."
+    );
+
+
+    // ====================================
+    // RESPALDO PREVIO
+    // ====================================
+
+    const carpetaRespaldo =
+      path.join(
+        RESPALDOS,
+        nombreConFecha(
+          "Antes-de-importar-"
+        )
+      );
+
+    escribirLog(
+      "Guardando una copia de la base actual..."
+    );
+
+    if (
+      !(await ejecutarMongoDump(
+        carpetaRespaldo
+      ))
+    ) {
+
+      throw new Error(
+        "No se pudo guardar la copia previa, así que la base actual no se modificó."
+      );
+
+    }
+
+    respaldo =
+      carpetaRespaldo;
+
+    escribirLog(
+      "Copia previa: " +
+      carpetaRespaldo
     );
 
 
@@ -1547,49 +1657,12 @@ async function importarBaseDatos() {
     // CERRAR MONGODB TEMPORAL
     // ====================================
 
-    if (mongoTemporal) {
-        
-      try {
-      
-        if (
-          mongoTemporal.exitCode === null
-        ) {
-        
-          const {
-            spawnSync
-          } = require("child_process");
-        
-        
-          if (
-            mongoTemporal.pid
-          ) {
-          
-            spawnSync(
-              "taskkill",
-              [
-                "/PID",
-                String(
-                  mongoTemporal.pid
-                ),
-                "/T",
-                "/F"
-              ],
-              {
-                windowsHide:
-                  true
-              }
-            );
-          
-          }
-        
-        }
-      
-      } catch {}
-    
-      mongoTemporal =
-        null;
-    
-    }
+    await detenerMongoTemporal(
+      mongoTemporal
+    );
+
+    mongoTemporal =
+      null;
 
 
     // ====================================
@@ -1610,8 +1683,10 @@ async function importarBaseDatos() {
 
       dialog.showErrorBox(
         "Stock Papel Server",
-        "No se pudo importar la base de datos.\n\n" +
-        "Revisá el Log para ver el motivo."
+        "No se pudo importar la base de datos y puede haber quedado incompleta.\n\n" +
+        "Para volver atrás, importá la copia previa:\n" +
+        respaldo +
+        "\n\nRevisá el Log para ver el motivo."
       );
 
 
@@ -1705,7 +1780,10 @@ async function importarBaseDatos() {
     dialog.showErrorBox(
       "Stock Papel Server",
       "Ocurrió un error durante la importación.\n\n" +
-      error.message
+      error.message +
+      (respaldo
+        ? "\n\nCopia previa de la base:\n" + respaldo
+        : "")
     );
 
 
@@ -1717,58 +1795,113 @@ async function importarBaseDatos() {
 
 
 // ========================================
-// ESPERAR SALIDA SERVIDOR
+// NOMBRE CON FECHA
 // ========================================
 
-function esperarSalidaServidor() {
+function nombreConFecha(
+  prefijo
+) {
+
+  const ahora =
+    new Date();
+
+  const dosDigitos =
+    (numero) =>
+      String(numero)
+        .padStart(2, "0");
+
+  return (
+    prefijo +
+    ahora.getFullYear() +
+    "-" +
+    dosDigitos(ahora.getMonth() + 1) +
+    "-" +
+    dosDigitos(ahora.getDate()) +
+    "_" +
+    dosDigitos(ahora.getHours()) +
+    "-" +
+    dosDigitos(ahora.getMinutes()) +
+    "-" +
+    dosDigitos(ahora.getSeconds())
+  );
+
+}
+
+
+// ========================================
+// COPIA CON MONGODUMP
+// ========================================
+
+function ejecutarMongoDump(
+  carpeta
+) {
 
   return new Promise(
     (resolve) => {
 
-      if (!servidor) {
-
-        resolve();
-
-        return;
-
-      }
-
-
-      const proceso =
-        servidor;
-
-
-      const timeout =
-        setTimeout(
-          () => {
-
-            try {
-
-              proceso.kill(
-                "SIGKILL"
-              );
-
-            } catch {}
-
-
-            resolve();
-
-          },
-          10000
+      const copia =
+        spawn(
+          path.join(
+            obtenerBaseServidor(),
+            "Mongodb",
+            "bin",
+            "mongodump.exe"
+          ),
+          [
+            "--host",
+            "127.0.0.1",
+            "--port",
+            String(PUERTO_MONGO),
+            "--db",
+            "stock-papel",
+            "--out",
+            carpeta
+          ],
+          {
+            windowsHide:
+              true
+          }
         );
 
-
-      proceso.once(
-        "exit",
-        () => {
-
-          clearTimeout(
-            timeout
+      const registrar =
+        (data) =>
+          escribirLog(
+            "[Backup] " +
+            data
+              .toString()
+              .trimEnd()
           );
 
-          resolve();
+      copia.stdout.on(
+        "data",
+        registrar
+      );
+
+      copia.stderr.on(
+        "data",
+        registrar
+      );
+
+      copia.on(
+        "error",
+        (error) => {
+
+          escribirLog(
+            "ERROR creando la copia: " +
+            error.message
+          );
+
+          resolve(false);
 
         }
+      );
+
+      copia.on(
+        "exit",
+        (code) =>
+          resolve(
+            code === 0
+          )
       );
 
     }
@@ -1781,17 +1914,19 @@ function esperarSalidaServidor() {
 // ESPERAR MONGODB
 // ========================================
 
-function esperarMongoDBTemporal() {
+function esperarMongoDBTemporal(
+  proceso
+) {
 
   return new Promise(
     async (resolve, reject) => {
 
       const limite =
-        Date.now() + 15000;
-
+        Date.now() + 120000;
 
       while (
-        Date.now() < limite
+        Date.now() < limite &&
+        proceso.exitCode === null
       ) {
 
         const disponible =
@@ -1891,7 +2026,7 @@ function comprobarPuertoMongo() {
 
 
       socket.connect(
-        27017,
+        PUERTO_MONGO,
         "127.0.0.1"
       );
 
@@ -1908,187 +2043,189 @@ async function detenerMongoTemporal(
   proceso
 ) {
 
-  if (!proceso) {
-    return;
-  }
-
-
-  // ======================================
-  // YA TERMINÓ
-  // ======================================
-
   if (
+    !proceso ||
     proceso.exitCode !== null
   ) {
-
-    escribirLog(
-      "MongoDB temporal ya estaba finalizado."
-    );
-
     return;
-
   }
 
-
-  const pid =
-    proceso.pid;
-
-
   escribirLog(
-    "Cerrando MongoDB temporal. PID: " +
-    pid
+    "Cerrando MongoDB temporal..."
   );
 
+  const BASE =
+    obtenerBaseServidor();
 
-  // ======================================
-  // WINDOWS → TASKKILL
-  // ======================================
+  await esperarProceso(
+    spawn(
+      path.join(
+        BASE,
+        "Node",
+        "node.exe"
+      ),
+      [
+        path.join(
+          BASE,
+          "Tools",
+          "apagar-mongo.js"
+        )
+      ],
+      {
+        windowsHide:
+          true,
+        stdio:
+          "ignore"
+      }
+    ).on(
+      "error",
+      () => {}
+    )
+  );
+
+  await esperarProceso(
+    proceso,
+    30000
+  );
 
   if (
-    process.platform === "win32" &&
-    pid
+    proceso.exitCode === null
   ) {
 
-    const {
-      spawnSync
-    } = require("child_process");
+    proceso.kill();
 
-
-    escribirLog(
-      "Finalizando proceso mongod.exe..."
+    await esperarProceso(
+      proceso
     );
 
+  }
 
-    try {
+}
 
-      const resultado =
-        spawnSync(
 
-          "taskkill",
+// ========================================
+// PRIMER ADMINISTRADOR
+// ========================================
 
+function crearAdministrador(
+  datos
+) {
+
+  if (
+    estadoServidor !== "activo"
+  ) {
+
+    return {
+      ok: false,
+      mensaje:
+        "Primero iniciá el servidor."
+    };
+
+  }
+
+  const BASE =
+    obtenerBaseServidor();
+
+  return new Promise(
+    (resolve) => {
+
+      const proceso =
+        spawn(
+          path.join(
+            BASE,
+            "Node",
+            "node.exe"
+          ),
           [
-            "/PID",
-            String(pid),
-            "/T",
-            "/F"
+            path.join(
+              BASE,
+              "Backend",
+              "scripts",
+              "crearAdministrador.js"
+            )
           ],
-
           {
+            cwd:
+              path.join(
+                BASE,
+                "Backend"
+              ),
             windowsHide:
               true,
+            env: {
+              ...process.env,
+              ...ENTORNO_BACKEND
+            },
+            stdio: [
+              "pipe",
+              "pipe",
+              "ignore"
+            ]
+          }
+        );
 
-            encoding:
-              "utf8"
+      let salida =
+        "";
+
+      const fallo = {
+        ok: false,
+        mensaje:
+          "No se pudo crear el administrador."
+      };
+
+      proceso.stdout.on(
+        "data",
+        (data) => {
+          salida += data;
+        }
+      );
+
+      proceso.on(
+        "error",
+        () =>
+          resolve(fallo)
+      );
+
+      proceso.on(
+        "close",
+        () => {
+
+          try {
+
+            resolve(
+              JSON.parse(
+                salida
+                  .trim()
+                  .split("\n")
+                  .pop()
+              )
+            );
+
+          } catch {
+
+            resolve(fallo);
+
           }
 
-        );
-
-
-      if (
-        resultado.stdout
-      ) {
-
-        escribirLog(
-          "[taskkill] " +
-          resultado.stdout.trim()
-        );
-
-      }
-
-
-      if (
-        resultado.stderr
-      ) {
-
-        escribirLog(
-          "[taskkill] " +
-          resultado.stderr.trim()
-        );
-
-      }
-
-    } catch (error) {
-
-      escribirLog(
-        "Error ejecutando taskkill:"
+        }
       );
 
-      escribirLog(
-        error.message
+      proceso.stdin.on(
+        "error",
+        () => {}
+      );
+
+      // La contraseña va por la entrada, no por la línea de comandos.
+      proceso.stdin.end(
+        JSON.stringify({
+          nombre:
+            datos?.nombre,
+          password:
+            datos?.password
+        })
       );
 
     }
-
-  } else {
-
-    // ====================================
-    // OTROS SISTEMAS
-    // ====================================
-
-    try {
-
-      proceso.kill(
-        "SIGTERM"
-      );
-
-    } catch {}
-
-  }
-
-
-  // ======================================
-  // ESPERAR PROCESO
-  // ======================================
-
-  await esperar(
-    1000
-  );
-
-
-  // ======================================
-  // ESPERAR LIBERACIÓN DEL PUERTO
-  // ======================================
-
-  escribirLog(
-    "Esperando que MongoDB libere el puerto 27017..."
-  );
-
-
-  const limite =
-    Date.now() + 10000;
-
-
-  while (
-    Date.now() < limite
-  ) {
-
-    const disponible =
-      await comprobarPuertoMongo();
-
-
-    if (
-      !disponible
-    ) {
-
-      escribirLog(
-        "Puerto 27017 liberado correctamente."
-      );
-
-
-      return;
-
-    }
-
-
-    await esperar(
-      300
-    );
-
-  }
-
-
-  throw new Error(
-    "No se pudo liberar el puerto 27017 después de cerrar MongoDB."
   );
 
 }
@@ -2130,8 +2267,7 @@ function ejecutarMongoRestore(
             "127.0.0.1",
 
             "--port",
-            "27017",
-
+            String(PUERTO_MONGO),
             "--drop",
 
             "--nsInclude",
@@ -2337,7 +2473,8 @@ function esperar(
 // ========================================
 
 function esperarProceso(
-  proceso
+  proceso,
+  limite = 10000
 ) {
 
   return new Promise(
@@ -2371,7 +2508,7 @@ function esperarProceso(
             resolve();
 
           },
-          10000
+          limite
         );
 
 
@@ -2437,12 +2574,7 @@ ipcMain.handle(
   async () => {
 
     const carpetaDatos =
-      path.join(
-        process.env.ProgramData ||
-          "C:\\ProgramData",
-        "Stock Papel Server",
-        "data"
-      );
+      DATOS_MONGO;
 
 
     try {
@@ -2576,49 +2708,9 @@ ipcMain.handle(
     // NOMBRE BACKUP
     // ======================================
 
-    const ahora =
-      new Date();
-
-
-    const dosDigitos =
-      (numero) =>
-        String(numero)
-          .padStart(2, "0");
-
-
     const nombreBackup =
-      "Stock-Papel-Backup-" +
-
-      ahora.getFullYear() +
-
-      "-" +
-
-      dosDigitos(
-        ahora.getMonth() + 1
-      ) +
-
-      "-" +
-
-      dosDigitos(
-        ahora.getDate()
-      ) +
-
-      "_" +
-
-      dosDigitos(
-        ahora.getHours()
-      ) +
-
-      "-" +
-
-      dosDigitos(
-        ahora.getMinutes()
-      ) +
-
-      "-" +
-
-      dosDigitos(
-        ahora.getSeconds()
+      nombreConFecha(
+        "Stock-Papel-Backup-"
       );
 
 
@@ -2676,8 +2768,7 @@ ipcMain.handle(
               "127.0.0.1",
 
               "--port",
-              "27017",
-
+              String(PUERTO_MONGO),
               "--db",
               "stock-papel",
 
@@ -2828,6 +2919,15 @@ ipcMain.handle(
   }
 );
 
+
+ipcMain.handle(
+  "crear-administrador",
+  (_, datos) =>
+    crearAdministrador(
+      datos
+    )
+);
+
 ipcMain.handle(
   "obtener-inicio-windows",
   () => {
@@ -2874,6 +2974,26 @@ ipcMain.handle(
 // ELECTRON
 // ========================================
 
+// Dos aplicaciones abiertas pelearían por los mismos puertos.
+
+if (
+  !app.requestSingleInstanceLock()
+) {
+
+  app.exit(0);
+
+}
+
+app.on(
+  "second-instance",
+  () => {
+
+    mostrarVentana();
+
+  }
+);
+
+
 app.whenReady().then(
   () => {
 
@@ -2896,25 +3016,28 @@ app.whenReady().then(
 
 app.on(
   "before-quit",
-  () => {
+  (event) => {
 
     cerrandoAplicacion =
       true;
 
-    cerrando =
-      true;
-
-
-    if (servidor) {
-
-      servidor.kill(
-        "SIGTERM"
-      );
-
-      servidor =
-        null;
-
+    if (!servidor) {
+      return;
     }
+
+    // Se sale recién cuando MongoDB terminó de guardar.
+    event.preventDefault();
+
+    apagarServidor().then(
+      () => {
+
+        servidor =
+          null;
+
+        app.quit();
+
+      }
+    );
 
   }
 );

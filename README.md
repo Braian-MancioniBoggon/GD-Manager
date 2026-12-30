@@ -266,13 +266,13 @@ El cliente puede utilizar el mecanismo de descubrimiento LAN para localizar el s
 Entrar en:
 
 ```bash
-cd servidorinstaller
+cd ServidorInstaller/ServerLauncher
 ```
 
-Instalar dependencias:
+Instalar dependencias (también hacen falta las de `Backend` y `Frontend`):
 
 ```bash
-npm install
+npm ci
 ```
 
 Ejecutar durante el desarrollo:
@@ -282,6 +282,45 @@ npm start
 ```
 
 La aplicación permite administrar el servidor Stock Papel y sus servicios asociados.
+
+## Generar el instalador
+
+Estos programas no están en el repositorio. Hay que copiarlos una vez en `ServidorInstaller/`:
+
+| Archivo | Origen |
+|---|---|
+| `Node/node.exe` | Node.js para Windows x64, 20.19 o posterior |
+| `Mongodb/bin/mongod.exe` | MongoDB Community Server, **la misma versión que ya usa el servidor** |
+| `Mongodb/bin/mongodump.exe` y `mongorestore.exe` | MongoDB Database Tools |
+| `Tools/vc_redist.x64.exe` | Microsoft Visual C++ Redistributable x64 |
+
+Después:
+
+```bash
+npm run dist
+```
+
+El comando copia el backend vigente con sus dependencias de producción, compila la interfaz y genera el instalador en `ServerLauncher/dist`. Si falta algo, se detiene e indica qué.
+
+`ServidorInstaller/Backend` es una carpeta generada: los cambios se hacen siempre en `Backend/`. El instalador no incluye archivos `.env`; la configuración está en `Tools/configuracion.js`.
+
+## Primera instalación
+
+Con el servidor activo, abrir **Sistema → Crear el primer administrador**. Solo funciona mientras no haya usuarios.
+
+## Puertos
+
+El servidor necesita libres los puertos 27017 y 5000. Si otro MongoDB está instalado como servicio en la misma PC, hay que detenerlo antes.
+
+## Actualizar un servidor instalado
+
+1. Crear un backup desde **Base de datos → Crear backup**.
+2. Elegir **Salir** en el ícono de la bandeja y esperar unos segundos.
+3. Ejecutar el instalador nuevo. Los datos están fuera de la carpeta del programa.
+
+## Copias automáticas
+
+Antes de importar una base se guarda una copia de la actual en `C:\ProgramData\Stock Papel Server\backups`.
 
 ---
 

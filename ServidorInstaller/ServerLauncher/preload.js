@@ -20,6 +20,9 @@ contextBridge.exposeInMainWorld("stockPapel", {
   importarBaseDatos: () =>
     ipcRenderer.invoke("importar-base-datos"),
 
+  crearAdministrador: (datos) =>
+    ipcRenderer.invoke("crear-administrador", datos),
+
   obtenerInicioWindows: () =>
     ipcRenderer.invoke("obtener-inicio-windows"),
 

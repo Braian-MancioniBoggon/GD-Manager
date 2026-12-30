@@ -2,6 +2,7 @@ const express = require("express");
 const mongoose = require("mongoose");
 const cors = require("cors");
 const path = require("path");
+const fs = require("fs");
 require("dotenv").config();
 
 const productoRoutes = require("./routes/productoRoutes");
@@ -66,10 +67,15 @@ app.use("/api/cheques", chequeRoutes);
 // FRONTEND REACT
 // ========================================
 
-const frontendPath = path.join(
-  __dirname,
-  "../Frontend/dist"
-);
+// En el servidor instalado, la interfaz está junto al backend.
+// En el repositorio, Vite la compila dentro de ServidorInstaller.
+const frontendPath =
+  [
+    path.join(__dirname, "../Frontend/dist"),
+    path.join(__dirname, "../ServidorInstaller/Frontend/dist"),
+  ].find((carpeta) =>
+    fs.existsSync(path.join(carpeta, "index.html"))
+  ) || path.join(__dirname, "../Frontend/dist");
 
 app.use(express.static(frontendPath));
 
@@ -92,7 +98,20 @@ app.get(/.*/, (req, res) => {
 const server = app.listen(
   PORT,
   "0.0.0.0",
-  () => {
+  (error) => {
+
+    // Express 5 también llama a esta función si no pudo abrir el puerto.
+    if (error) {
+
+      console.error(
+        error.code === "EADDRINUSE"
+          ? `El puerto ${PORT} ya está en uso por otro programa.`
+          : `No se pudo abrir el puerto ${PORT}: ${error.message}`
+      );
+
+      process.exit(1);
+
+    }
 
     console.log(
       `Servidor ejecutándose en puerto ${PORT}`
@@ -108,7 +127,15 @@ const server = app.listen(
 // CIERRE DEL SERVIDOR
 // ========================================
 
+let cerrando = false;
+
 function cerrarServidor() {
+
+  if (cerrando) {
+    return;
+  }
+
+  cerrando = true;
 
   console.log(
     "\nCerrando servidor..."
@@ -116,7 +143,12 @@ function cerrarServidor() {
 
   detenerDiscovery();
 
-  server.close(() => {
+  // Si una petición no termina, no se espera para siempre.
+  setTimeout(() => process.exit(0), 8000).unref();
+
+  server.close(async () => {
+
+    await mongoose.disconnect().catch(() => {});
 
     console.log(
       "Servidor cerrado."
@@ -136,4 +168,17 @@ process.on(
 process.on(
   "SIGTERM",
   cerrarServidor
+);
+
+// En Windows, SIGTERM corta el proceso sin avisarle:
+// Stock Papel Server pide el cierre con un mensaje.
+process.on(
+  "message",
+  (mensaje) => {
+
+    if (mensaje === "cerrar") {
+      cerrarServidor();
+    }
+
+  }
 );

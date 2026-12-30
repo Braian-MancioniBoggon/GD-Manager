@@ -188,6 +188,8 @@ button {
 
 .content {
   flex: 1;
+
+  min-height: 0;
   position: relative;
 }
 
@@ -312,6 +314,8 @@ button {
 .option-panel {
   height: 100%;
 
+  overflow-y: auto;
+
   background: #ffffff;
 
   border: 1px solid #e5e5e5;
@@ -373,6 +377,56 @@ button {
 
 .option-button:hover {
   background: #f1f1f1;
+}
+
+.option-form {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+
+  padding: 12px 14px;
+
+  border: 1px solid #e2e2e2;
+  border-radius: 8px;
+}
+
+.option-form[hidden] {
+  display: none;
+}
+
+.option-form p {
+  margin: 0;
+  font-size: 12px;
+}
+
+.option-form p:empty {
+  display: none;
+}
+
+.option-form input {
+  height: 34px;
+  padding: 0 10px;
+
+  border: 1px solid #ccc;
+  border-radius: 6px;
+
+  font-size: 13px;
+}
+
+.option-form button {
+  height: 34px;
+
+  border: 0;
+  border-radius: 6px;
+
+  background: #e20a19;
+  color: white;
+
+  cursor: pointer;
+}
+
+.option-form button:disabled {
+  opacity: 0.6;
 }
 
 .option-icon {

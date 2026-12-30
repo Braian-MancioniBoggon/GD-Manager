@@ -5,7 +5,10 @@
   "main": "main.js",
   "author": "Braian Alan Mancioni Boggon",
   "scripts": {
+    "prestart": "node scripts/preparar-paquete.js --desarrollo",
     "start": "electron .",
+    "preparar": "node scripts/preparar-paquete.js",
+    "predist": "npm run preparar",
     "dist": "electron-builder --win"
   },
   "devDependencies": {
@@ -46,15 +49,15 @@
       },
       {
         "from": "../Backend",
-        "to": "Backend"
+        "to": "Backend",
+        "filter": [
+          "**/*",
+          "!**/.env*"
+        ]
       },
       {
         "from": "../Backend/node_modules",
         "to": "Backend/node_modules"
-      },
-      {
-        "from": "../Config",
-        "to": "Config"
       },
       {
         "from": "../Frontend",

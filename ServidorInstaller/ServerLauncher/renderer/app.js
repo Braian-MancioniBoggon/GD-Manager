@@ -712,5 +712,94 @@ if (btnImportarBase) {
 
 }
 
+// ========================================
+// PRIMER ADMINISTRADOR
+// ========================================
+
+const formAdministrador =
+  document.getElementById(
+    "form-administrador"
+  );
+
+const mensajeAdministrador =
+  document.getElementById(
+    "admin-mensaje"
+  );
+
+document
+  .getElementById("btn-administrador")
+  .addEventListener(
+    "click",
+    () => {
+
+      formAdministrador.hidden =
+        !formAdministrador.hidden;
+
+      mensajeAdministrador.textContent =
+        "";
+
+    }
+  );
+
+formAdministrador.addEventListener(
+  "submit",
+  async (event) => {
+
+    event.preventDefault();
+
+    const valor =
+      (id) =>
+        document.getElementById(id).value;
+
+    const password =
+      valor("admin-password");
+
+    if (
+      password !== valor("admin-repetir")
+    ) {
+
+      mensajeAdministrador.textContent =
+        "Las contraseñas no coinciden.";
+
+      return;
+
+    }
+
+    const boton =
+      formAdministrador.querySelector("button");
+
+    boton.disabled =
+      true;
+
+    try {
+
+      const resultado =
+        await window.stockPapel
+          .crearAdministrador({
+            nombre:
+              valor("admin-nombre"),
+            password
+          });
+
+      if (resultado.ok) {
+        formAdministrador.reset();
+      }
+
+      mensajeAdministrador.textContent =
+        resultado.ok
+          ? `Listo: "${resultado.nombre}" ya puede iniciar sesión.`
+          : resultado.mensaje;
+
+    } finally {
+
+      boton.disabled =
+        false;
+
+    }
+
+  }
+);
+
+
 cargarEstadoInicial();
 cargarInicioWindows();
