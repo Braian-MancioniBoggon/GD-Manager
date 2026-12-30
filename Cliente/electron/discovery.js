@@ -1,171 +1,127 @@
 const dgram = require("dgram");
+const net = require("net");
+
+const { esHuella } = require("./confianza");
 
 const DISCOVERY_PORT = 41234;
 
-function buscarServidor(timeout = 8000) {
+// Cualquier equipo de la red puede enviar anuncios:
+// se limita cuántos distintos se analizan.
+const MAXIMO_ANUNCIOS = 20;
 
+// =====================================================
+// LEER ANUNCIO
+// =====================================================
+
+function leerAnuncio(mensaje, ip) {
+  let datos;
+
+  try {
+    datos = JSON.parse(mensaje.toString());
+  } catch {
+    return null;
+  }
+
+  if (
+    datos?.servicio !== "stock-papel" ||
+    datos.id !== "servidor-principal"
+  ) {
+    return null;
+  }
+
+  const segura = datos.puertoSeguro !== undefined;
+  const puerto = segura ? datos.puertoSeguro : datos.puerto;
+
+  if (
+    !net.isIPv4(ip) ||
+    !Number.isInteger(puerto) ||
+    puerto < 1 ||
+    puerto > 65535 ||
+    (segura && !esHuella(datos.huella))
+  ) {
+    return null;
+  }
+
+  return {
+    id: datos.id,
+    nombre: "Stock Papel",
+    ip,
+    puerto,
+    huella: segura ? datos.huella : null,
+    url: `${segura ? "https" : "http"}://${ip}:${puerto}`,
+  };
+}
+
+// =====================================================
+// BUSCAR SERVIDOR
+// =====================================================
+//
+// Consulta "aceptar" por cada servidor que se anuncia, y termina con el
+// primero aceptado. Un anuncio falso no impide encontrar al verdadero.
+//
+// Devuelve { servidor, rechazados }.
+//
+// =====================================================
+
+function buscarServidor(aceptar, timeout = 8000) {
   return new Promise((resolve) => {
-
     const socket = dgram.createSocket("udp4");
-
+    const analizados = new Set();
+    const rechazados = [];
     let finalizado = false;
 
-    function finalizar(resultado) {
-
+    function finalizar(servidor) {
       if (finalizado) {
         return;
       }
 
       finalizado = true;
+      clearTimeout(limite);
 
       try {
         socket.close();
       } catch {}
 
-      resolve(resultado);
-
+      resolve({ servidor, rechazados });
     }
 
+    const limite = setTimeout(() => finalizar(null), timeout);
 
-    // =================================================
-    // RECIBIR ANUNCIO
-    // =================================================
+    socket.on("message", async (mensaje, { address }) => {
+      const servidor = leerAnuncio(mensaje, address);
 
-    socket.on("message", (message, rinfo) => {
-
-      try {
-
-        const datos =
-          JSON.parse(
-            message.toString()
-          );
-
-
-        console.log(
-          "UDP recibido desde:",
-          rinfo.address,
-          datos
-        );
-
-
-        if (
-          datos.servicio !==
-          "stock-papel"
-        ) {
-
-          return;
-
-        }
-
-
-        if (
-          datos.id !==
-          "servidor-principal"
-        ) {
-
-          return;
-
-        }
-
-
-        const servidor = {
-
-          id:
-            datos.id,
-
-          nombre:
-            datos.nombre,
-
-          ip:
-            rinfo.address,
-
-          puerto:
-            datos.puerto,
-
-          url:
-            `http://${rinfo.address}:${datos.puerto}`,
-
-        };
-
-
-        console.log(
-          "✓ Stock Papel encontrado:",
-          servidor.url
-        );
-
-
-        finalizar(
-          servidor
-        );
-
-      } catch (error) {
-
-        console.log(
-          "Paquete UDP ignorado:",
-          error.message
-        );
-
+      if (!servidor) {
+        return;
       }
 
+      const clave = `${servidor.url} ${servidor.huella}`;
+
+      if (
+        analizados.has(clave) ||
+        analizados.size >= MAXIMO_ANUNCIOS
+      ) {
+        return;
+      }
+
+      analizados.add(clave);
+
+      if (await aceptar(servidor)) {
+        finalizar(servidor);
+      } else {
+        rechazados.push(servidor);
+      }
     });
-
-
-    // =================================================
-    // ERROR
-    // =================================================
 
     socket.on("error", (error) => {
-
-      console.log(
-        "Error UDP:",
-        error.message
-      );
-
+      console.log("Error UDP:", error.message);
       finalizar(null);
-
     });
 
-
-    // =================================================
-    // ESCUCHAR
-    // =================================================
-
-    socket.bind(
-      DISCOVERY_PORT,
-      "0.0.0.0",
-      () => {
-
-        console.log(
-          `Escuchando UDP en puerto ${DISCOVERY_PORT}...`
-        );
-
-      }
-    );
-
-
-    // =================================================
-    // TIMEOUT
-    // =================================================
-
-    setTimeout(() => {
-
-      if (!finalizado) {
-
-        console.log(
-          "✗ No se encontró servidor mediante UDP."
-        );
-
-        finalizar(null);
-
-      }
-
-    }, timeout);
-
+    socket.bind(DISCOVERY_PORT, "0.0.0.0");
   });
-
 }
 
-
 module.exports = {
+  leerAnuncio,
   buscarServidor,
 };

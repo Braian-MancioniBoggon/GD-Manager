@@ -230,7 +230,7 @@ El backend tiene que estar iniciado en el puerto 5000: Vite le reenvía las peti
 Con el servidor instalado, la interfaz también se puede abrir desde un navegador de la red:
 
 ```text
-http://IP-DEL-SERVIDOR:5000
+https://NOMBRE-DEL-SERVIDOR:5443
 ```
 
 ---
@@ -310,13 +310,34 @@ Con el servidor activo, abrir **Sistema → Crear el primer administrador**. Sol
 
 ## Puertos
 
-El servidor necesita libres los puertos 27017 y 5000. Si otro MongoDB está instalado como servicio en la misma PC, hay que detenerlo antes.
+El servidor necesita libres los puertos 27017, 5000 y 5443. Si el firewall tiene reglas por puerto, hay que permitir el 5443 (TCP) y el 41234 (UDP). Si otro MongoDB está instalado como servicio en la misma PC, hay que detenerlo antes.
 
 ## Actualizar un servidor instalado
 
 1. Crear un backup desde **Base de datos → Crear backup**.
 2. Elegir **Salir** en el ícono de la bandeja y esperar unos segundos.
 3. Ejecutar el instalador nuevo. Los datos están fuera de la carpeta del programa.
+4. Actualizar también el cliente de cada PC: el anterior no admite la conexión cifrada.
+
+## Conexión cifrada
+
+El servidor atiende en `https://NOMBRE-DE-LA-PC:5443`. El puerto 5000 solo muestra un aviso con la dirección nueva.
+
+**Cliente de escritorio.** La primera vez muestra un código, que hay que comparar con el de la pestaña **Servidor** de Stock Papel Server. Después solo se conecta a ese servidor, aunque cambie de IP.
+
+**Navegador.** Mostrará una advertencia, porque el certificado es propio. Para quitarla en una PC de confianza, copiar desde el servidor `C:\ProgramData\Stock Papel Server\certificado-stock-papel.crt`, abrirlo e instalarlo en "Entidades de certificación raíz de confianza", y entrar por el nombre de la PC en lugar de la IP.
+
+## Claves del servidor
+
+La primera vez que inicia, el servidor genera sus claves en `C:\ProgramData\Stock Papel Server\seguridad`: la contraseña de MongoDB y la clave del certificado. Solo puede leerlas el usuario de Windows que ejecuta el servidor y los administradores.
+
+* No borrar esa carpeta: sin ella no se puede abrir la base de datos.
+* Los backups no dependen de ella: se pueden importar en otro servidor.
+* Los backups **no están cifrados**. Hay que guardarlos en un lugar protegido.
+
+## Transacciones
+
+MongoDB funciona como un *replica set* de un solo equipo, que el servidor configura solo. En desarrollo, con un MongoDB común, el backend funciona igual, pero avisa que trabaja sin transacciones.
 
 ## Copias automáticas
 
@@ -335,7 +356,9 @@ El servidor anuncia información similar a:
   "servicio": "stock-papel",
   "id": "servidor-principal",
   "nombre": "Stock Papel",
-  "puerto": 5000
+  "puerto": 5000,
+  "puertoSeguro": 5443,
+  "huella": "huella SHA-256 del certificado"
 }
 ```
 

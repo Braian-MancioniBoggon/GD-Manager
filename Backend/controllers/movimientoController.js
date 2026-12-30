@@ -265,11 +265,15 @@ const ingresoMasivo = async (req, res) => {
       error
     );
 
-    // Se deshace lo que se haya llegado a registrar.
+    // La transacción descarta todo. Sin ella,
+    // se deshace lo que se haya llegado a registrar.
 
     try {
 
-      while (registrados.length > 0) {
+      while (
+        !req.enTransaccion &&
+        registrados.length > 0
+      ) {
 
         const item =
           registrados[registrados.length - 1];

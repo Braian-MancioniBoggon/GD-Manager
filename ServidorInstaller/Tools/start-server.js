@@ -1,19 +1,24 @@
 const { spawn } = require("child_process");
-const fs = require("fs");
+
 const net = require("net");
 const path = require("path");
 
 const { apagarMongo } = require("./apagar-mongo");
+const { prepararMongo } = require("./preparar-mongo");
+const {
+  prepararSeguridad,
+  argumentosMongo,
+  entornoBackend,
+} = require("./seguridad");
 const {
   BASE,
-  HOST_MONGO,
   PUERTO_MONGO,
   PUERTO_API,
+  PUERTO_SEGURO,
   NODE,
   MONGOD,
   BACKEND,
   DATOS_MONGO,
-  ENTORNO_BACKEND,
 } = require("./configuracion");
 
 // Después de un corte de luz, MongoDB puede tardar en recuperarse.
@@ -78,15 +83,11 @@ async function esperarSalida(proceso, ms) {
 // ========================================
 
 function iniciarMongo() {
-  fs.mkdirSync(DATOS_MONGO, { recursive: true });
+  
 
   mongo = spawn(
     MONGOD,
-    [
-      "--dbpath", DATOS_MONGO,
-      "--bind_ip", HOST_MONGO,
-      "--port", String(PUERTO_MONGO),
-    ],
+    argumentosMongo(),
     { cwd: BASE, windowsHide: true, stdio: ["ignore", "pipe", "pipe"] }
   );
 
@@ -111,7 +112,7 @@ function iniciarMongo() {
 function iniciarBackend() {
   backend = spawn(NODE, [path.join(BACKEND, "server.js")], {
     cwd: BACKEND,
-    env: { ...process.env, ...ENTORNO_BACKEND },
+    env: { ...process.env, ...entornoBackend() },
     windowsHide: true,
     stdio: ["ignore", "pipe", "pipe", "ipc"],
   });
@@ -166,6 +167,7 @@ async function iniciar() {
   for (const [puerto, uso] of [
     [PUERTO_MONGO, "la base de datos"],
     [PUERTO_API, "Stock Papel"],
+    [PUERTO_SEGURO, "Stock Papel"],
   ]) {
     if (await puertoAbierto(puerto)) {
       await cerrarTodo(
@@ -180,6 +182,8 @@ async function iniciar() {
     return;
   }
 
+  prepararSeguridad();
+
   console.log("Iniciando MongoDB...");
   iniciarMongo();
 
@@ -193,6 +197,12 @@ async function iniciar() {
 
     await esperar(500);
   }
+
+  if (cierre) {
+    return;
+  }
+
+  await prepararMongo();
 
   if (cierre) {
     return;
@@ -232,6 +242,7 @@ function cerrarTodo(motivo) {
         await apagarMongo();
       } catch (error) {
         console.error("No se pudo pedir el cierre de MongoDB:", error.message);
+        mongo.kill();
       }
 
       if (!(await esperarSalida(mongo, ESPERA_CIERRE_MONGO))) {

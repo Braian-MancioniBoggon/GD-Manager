@@ -99,6 +99,24 @@ tabs.forEach((tab) => {
 // ACTUALIZAR ESTADO VISUAL
 // ========================================
 
+async function mostrarCodigo(
+  estado
+) {
+
+  const codigo =
+    estado === "activo"
+      ? await window.stockPapel.obtenerCodigo()
+      : null;
+
+  document.getElementById("codigo-valor").textContent =
+    codigo || "";
+
+  document.getElementById("codigo-servidor").hidden =
+    !codigo;
+
+}
+
+
 function actualizarEstado(
   estado
 ) {
@@ -106,6 +124,10 @@ function actualizarEstado(
   if (!estado) {
     return;
   }
+
+  mostrarCodigo(
+    estado
+  );
 
 
   // ======================================

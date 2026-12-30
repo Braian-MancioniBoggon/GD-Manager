@@ -5,6 +5,9 @@ contextBridge.exposeInMainWorld("stockPapel", {
   obtenerEstado: () =>
     ipcRenderer.invoke("obtener-estado"),
 
+  obtenerCodigo: () =>
+    ipcRenderer.invoke("obtener-codigo"),
+
   detenerServidor: () =>
     ipcRenderer.invoke("detener-servidor"),
 

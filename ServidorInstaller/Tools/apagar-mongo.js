@@ -1,6 +1,7 @@
 const path = require("path");
 const { createRequire } = require("module");
-const { BACKEND, HOST_MONGO, PUERTO_MONGO } = require("./configuracion");
+const { BACKEND } = require("./configuracion");
+const { leerCredenciales, uriMongo } = require("./seguridad");
 
 // Pide a MongoDB que guarde todo y se cierre.
 // En Windows, matar el proceso equivale a un corte de luz.
@@ -8,7 +9,7 @@ async function apagarMongo() {
   const { mongo } = createRequire(path.join(BACKEND, "server.js"))("mongoose");
 
   const cliente = new mongo.MongoClient(
-    `mongodb://${HOST_MONGO}:${PUERTO_MONGO}/?directConnection=true`,
+    uriMongo(leerCredenciales().administracion),
     { serverSelectionTimeoutMS: 5000 }
   );
 
@@ -18,7 +19,8 @@ async function apagarMongo() {
     // MongoDB corta la conexión al cerrarse: ese error es el esperado.
     await cliente
       .db("admin")
-      .command({ shutdown: 1 })
+      // force: no hay otro equipo al que pasarle el trabajo.
+      .command({ shutdown: 1, force: true })
       .catch((error) => {
         if (error instanceof mongo.MongoServerError) {
           throw error;

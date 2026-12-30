@@ -23,6 +23,9 @@ const {
     "../controllers/movimientoChequeController"
   );
 
+const { enTransaccion } =
+  require("../utils/transacciones");
+
 const router =
   express.Router();
 
@@ -67,7 +70,7 @@ router.post(
   "/",
   auth,
   requierePermiso("crear_cheque"),
-  crearCheque
+  enTransaccion(crearCheque)
 );
 
 // ========================================
@@ -78,7 +81,7 @@ router.put(
   "/:id",
   auth,
   requierePermiso("editar_cheque"),
-  editarCheque
+  enTransaccion(editarCheque)
 );
 
 // ========================================
@@ -91,7 +94,7 @@ router.post(
   requierePermiso(
     "cambiar_estado_cheque"
   ),
-  depositarCheque
+  enTransaccion(depositarCheque)
 );
 
 router.post(
@@ -100,7 +103,7 @@ router.post(
   requierePermiso(
     "cambiar_estado_cheque"
   ),
-  entregarCheque
+  enTransaccion(entregarCheque)
 );
 
 module.exports =

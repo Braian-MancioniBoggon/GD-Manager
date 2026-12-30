@@ -39,6 +39,9 @@ const {
 } =
   require("../controllers/movimientoCajaController");
 
+const { enTransaccion } =
+  require("../utils/transacciones");
+
 const router =
   express.Router();
 
@@ -90,7 +93,7 @@ router.post(
   "/",
   auth,
   requierePermiso("crear_caja"),
-  crearCaja
+  enTransaccion(crearCaja)
 );
 
 // ========================================
@@ -101,7 +104,7 @@ router.put(
   "/:id/ingreso-manual",
   auth,
   requierePermiso("editar_caja"),
-  actualizarIngresoManual
+  enTransaccion(actualizarIngresoManual)
 );
 
 // ========================================
@@ -112,21 +115,21 @@ router.post(
   "/:id/ingresos",
   auth,
   requierePermiso("editar_caja"),
-  agregarIngreso
+  enTransaccion(agregarIngreso)
 );
 
 router.put(
   "/:id/ingresos/:ingresoId",
   auth,
   requierePermiso("editar_caja"),
-  actualizarIngreso
+  enTransaccion(actualizarIngreso)
 );
 
 router.delete(
   "/:id/ingresos/:ingresoId",
   auth,
   requierePermiso("editar_caja"),
-  eliminarIngreso
+  enTransaccion(eliminarIngreso)
 );
 
 // ========================================
@@ -137,7 +140,7 @@ router.put(
   "/:id/ingresos/:ingresoId/contable",
   auth,
   requierePermiso("editar_caja"),
-  actualizarContable
+  enTransaccion(actualizarContable)
 );
 
 // ========================================
@@ -148,21 +151,21 @@ router.post(
   "/:id/egresos/:categoria",
   auth,
   requierePermiso("editar_caja"),
-  agregarEgreso
+  enTransaccion(agregarEgreso)
 );
 
 router.put(
   "/:id/egresos/:categoria/:egresoId",
   auth,
   requierePermiso("editar_caja"),
-  actualizarEgreso
+  enTransaccion(actualizarEgreso)
 );
 
 router.delete(
   "/:id/egresos/:categoria/:egresoId",
   auth,
   requierePermiso("editar_caja"),
-  eliminarEgreso
+  enTransaccion(eliminarEgreso)
 );
 
 // ========================================
@@ -173,21 +176,21 @@ router.post(
   "/:id/gastos-banco",
   auth,
   requierePermiso("editar_caja"),
-  agregarGastoBanco
+  enTransaccion(agregarGastoBanco)
 );
 
 router.put(
   "/:id/gastos-banco/:gastoId",
   auth,
   requierePermiso("editar_caja"),
-  actualizarGastoBanco
+  enTransaccion(actualizarGastoBanco)
 );
 
 router.delete(
   "/:id/gastos-banco/:gastoId",
   auth,
   requierePermiso("editar_caja"),
-  eliminarGastoBanco
+  enTransaccion(eliminarGastoBanco)
 );
 
 // ========================================
@@ -199,7 +202,7 @@ router.post(
   auth,
   requierePermiso("editar_caja"),
   requierePermiso("crear_cheque"),
-  agregarCheque
+  enTransaccion(agregarCheque)
 );
 
 router.put(
@@ -207,7 +210,7 @@ router.put(
   auth,
   requierePermiso("editar_caja"),
   requierePermiso("editar_cheque"),
-  actualizarCheque
+  enTransaccion(actualizarCheque)
 );
 
 router.delete(
@@ -215,7 +218,7 @@ router.delete(
   auth,
   requierePermiso("editar_caja"),
   requierePermiso("editar_cheque"),
-  eliminarCheque
+  enTransaccion(eliminarCheque)
 );
 
 // ========================================
@@ -226,7 +229,7 @@ router.put(
   "/:id/caja-fuerte",
   auth,
   requierePermiso("editar_caja"),
-  actualizarCajaFuerte
+  enTransaccion(actualizarCajaFuerte)
 );
 
 // ========================================
@@ -237,7 +240,7 @@ router.post(
   "/:id/cerrar",
   auth,
   requierePermiso("cerrar_caja"),
-  cerrarCaja
+  enTransaccion(cerrarCaja)
 );
 
 module.exports =

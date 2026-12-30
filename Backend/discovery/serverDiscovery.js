@@ -6,6 +6,8 @@ const SERVICIO = "stock-papel";
 const SERVIDOR_ID = "servidor-principal";
 const NOMBRE_SERVIDOR = "Stock Papel";
 
+let conexionSegura = {};
+
 let socket = null;
 let intervalo = null;
 
@@ -15,10 +17,15 @@ function crearMensaje() {
     id: SERVIDOR_ID,
     nombre: NOMBRE_SERVIDOR,
     puerto: Number(process.env.PORT) || 5000,
+
+    // Con conexión cifrada: puertoSeguro y huella del certificado.
+    ...conexionSegura,
   });
 }
 
-function iniciarDiscovery() {
+function iniciarDiscovery(seguridad = {}) {
+
+  conexionSegura = seguridad;
 
   if (socket) {
     console.log("Discovery UDP ya está iniciado.");

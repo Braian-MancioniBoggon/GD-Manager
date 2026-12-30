@@ -3,6 +3,8 @@ const mongoose = require("mongoose");
 const cors = require("cors");
 const path = require("path");
 const fs = require("fs");
+const http = require("http");
+const https = require("https");
 require("dotenv").config();
 
 const productoRoutes = require("./routes/productoRoutes");
@@ -14,16 +16,31 @@ const { iniciarDiscovery, detenerDiscovery, } = require("./discovery/serverDisco
 const cajaRoutes = require("./routes/cajaRoutes");
 const chequeRoutes = require("./routes/chequeRoutes");
 const { esOrigenPermitido } = require("./utils/origenes");
+const {
+  leerConexionSegura,
+  crearServidorDeAviso,
+} = require("./utils/conexionSegura");
 
 const PORT =
   Number(process.env.PORT) || 5000;
+
+const seguridad = leerConexionSegura();
+
+const PUERTO_INTERFAZ = seguridad ? seguridad.puerto : PORT;
 
 const app = express();
 
 app.use(
   cors({
     origin: (origen, responder) =>
-      responder(null, esOrigenPermitido(origen, PORT)),
+      responder(
+        null,
+        esOrigenPermitido(
+          origen,
+          PUERTO_INTERFAZ,
+          seguridad ? "https:" : "http:"
+        )
+      ),
   })
 );
 app.use(express.json());
@@ -95,29 +112,57 @@ app.get(/.*/, (req, res) => {
 // SERVIDOR
 // ========================================
 
-const server = app.listen(
-  PORT,
-  "0.0.0.0",
-  (error) => {
+function abrirPuerto(servidor, puerto, alAbrir) {
 
-    // Express 5 también llama a esta función si no pudo abrir el puerto.
-    if (error) {
+  servidor.once(
+    "error",
+    (error) => {
 
       console.error(
         error.code === "EADDRINUSE"
-          ? `El puerto ${PORT} ya está en uso por otro programa.`
-          : `No se pudo abrir el puerto ${PORT}: ${error.message}`
+          ? `El puerto ${puerto} ya está en uso por otro programa.`
+          : `No se pudo abrir el puerto ${puerto}: ${error.message}`
       );
 
       process.exit(1);
 
     }
+  );
+
+  return servidor.listen(
+    puerto,
+    "0.0.0.0",
+    alAbrir
+  );
+
+}
+
+const servidorDeAviso =
+  seguridad &&
+  abrirPuerto(
+    crearServidorDeAviso(seguridad.puerto),
+    PORT
+  );
+
+const server = abrirPuerto(
+  seguridad
+    ? https.createServer(seguridad, app)
+    : http.createServer(app),
+  PUERTO_INTERFAZ,
+  () => {
 
     console.log(
-      `Servidor ejecutándose en puerto ${PORT}`
+      `Servidor ejecutándose en puerto ${PUERTO_INTERFAZ}`
     );
 
-    iniciarDiscovery();
+    iniciarDiscovery(
+      seguridad
+        ? {
+            puertoSeguro: seguridad.puerto,
+            huella: seguridad.huella,
+          }
+        : {}
+    );
 
   }
 );
@@ -142,6 +187,8 @@ function cerrarServidor() {
   );
 
   detenerDiscovery();
+
+  servidorDeAviso?.close();
 
   // Si una petición no termina, no se espera para siempre.
   setTimeout(() => process.exit(0), 8000).unref();

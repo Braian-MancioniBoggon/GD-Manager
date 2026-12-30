@@ -20,13 +20,25 @@ const fs = require("fs");
 const {
   PUERTO_MONGO,
   DATOS_MONGO,
-  RESPALDOS,
-  ENTORNO_BACKEND
+  RESPALDOS
 } = require(
   path.join(
     obtenerBaseServidor(),
     "Tools",
     "configuracion.js"
+  )
+);
+
+const {
+  HERRAMIENTAS,
+  argumentosMongo,
+  entornoBackend,
+  obtenerCodigo
+} = require(
+  path.join(
+    obtenerBaseServidor(),
+    "Tools",
+    "seguridad.js"
   )
 );
 
@@ -1199,8 +1211,7 @@ async function importarBaseDatos() {
     );
 
 
-  const MONGO_DATA =
-    DATOS_MONGO;
+  
 
 
   // ======================================
@@ -1510,28 +1521,14 @@ async function importarBaseDatos() {
 
   try {
 
-    fs.mkdirSync(
-      MONGO_DATA,
-      {
-        recursive: true
-      }
-    );
+    
 
     mongoTemporal =
       spawn(
 
         MONGOD,
 
-        [
-          "--dbpath",
-          MONGO_DATA,
-
-          "--bind_ip",
-          "127.0.0.1",
-
-          "--port",
-          String(PUERTO_MONGO)
-        ],
+        argumentosMongo(),
 
         {
           cwd:
@@ -1588,6 +1585,19 @@ async function importarBaseDatos() {
     await esperarMongoDBTemporal(
       mongoTemporal
     );
+
+
+    if (
+      !(await ejecutarHerramienta(
+        "preparar-mongo.js"
+      ))
+    ) {
+
+      throw new Error(
+        "No se pudo acceder a la base de datos."
+      );
+
+    }
 
 
     escribirLog(
@@ -1848,10 +1858,8 @@ function ejecutarMongoDump(
             "mongodump.exe"
           ),
           [
-            "--host",
-            "127.0.0.1",
-            "--port",
-            String(PUERTO_MONGO),
+            "--config",
+            HERRAMIENTAS,
             "--db",
             "stock-papel",
             "--out",
@@ -2054,33 +2062,8 @@ async function detenerMongoTemporal(
     "Cerrando MongoDB temporal..."
   );
 
-  const BASE =
-    obtenerBaseServidor();
-
-  await esperarProceso(
-    spawn(
-      path.join(
-        BASE,
-        "Node",
-        "node.exe"
-      ),
-      [
-        path.join(
-          BASE,
-          "Tools",
-          "apagar-mongo.js"
-        )
-      ],
-      {
-        windowsHide:
-          true,
-        stdio:
-          "ignore"
-      }
-    ).on(
-      "error",
-      () => {}
-    )
+  await ejecutarHerramienta(
+    "apagar-mongo.js"
   );
 
   await esperarProceso(
@@ -2099,6 +2082,75 @@ async function detenerMongoTemporal(
     );
 
   }
+
+}
+
+
+// ========================================
+// EJECUTAR UN PROGRAMA DE TOOLS
+// ========================================
+
+function ejecutarHerramienta(
+  nombre
+) {
+
+  const BASE =
+    obtenerBaseServidor();
+
+  return new Promise(
+    (resolve) => {
+
+      const proceso =
+        spawn(
+          path.join(
+            BASE,
+            "Node",
+            "node.exe"
+          ),
+          [
+            path.join(
+              BASE,
+              "Tools",
+              nombre
+            )
+          ],
+          {
+            windowsHide:
+              true,
+            stdio: [
+              "ignore",
+              "ignore",
+              "pipe"
+            ]
+          }
+        );
+
+      proceso.stderr.on(
+        "data",
+        (data) =>
+          escribirLog(
+            data
+              .toString()
+              .trimEnd()
+          )
+      );
+
+      proceso.on(
+        "error",
+        () =>
+          resolve(false)
+      );
+
+      proceso.on(
+        "exit",
+        (code) =>
+          resolve(
+            code === 0
+          )
+      );
+
+    }
+  );
 
 }
 
@@ -2154,7 +2206,7 @@ function crearAdministrador(
               true,
             env: {
               ...process.env,
-              ...ENTORNO_BACKEND
+              ...entornoBackend()
             },
             stdio: [
               "pipe",
@@ -2263,11 +2315,8 @@ function ejecutarMongoRestore(
           mongorestore,
 
           [
-            "--host",
-            "127.0.0.1",
-
-            "--port",
-            String(PUERTO_MONGO),
+            "--config",
+            HERRAMIENTAS,
             "--drop",
 
             "--nsInclude",
@@ -2547,6 +2596,13 @@ ipcMain.handle(
 
 
 ipcMain.handle(
+  "obtener-codigo",
+  () =>
+    obtenerCodigo()
+);
+
+
+ipcMain.handle(
   "iniciar-servidor",
   () => {
 
@@ -2764,12 +2820,9 @@ ipcMain.handle(
             MONGODUMP,
 
             [
-              "--host",
-              "127.0.0.1",
-
-              "--port",
-              String(PUERTO_MONGO),
-              "--db",
+              "--config",
+            HERRAMIENTAS,
+            "--db",
               "stock-papel",
 
               "--out",

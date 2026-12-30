@@ -3,15 +3,21 @@ const {
   BrowserWindow,
   ipcMain,
   dialog,
+  session,
 } = require("electron");
 
 const path = require("path");
 const fs = require("fs");
-const http = require("http");
-
 const {
   buscarServidor,
 } = require("./discovery");
+
+const {
+  esHuella,
+  huellaDe,
+  codigoDe,
+  comprobarServidor,
+} = require("./confianza");
 
 let mainWindow = null;
 
@@ -57,6 +63,29 @@ function createWindow() {
     },
 
   });
+
+
+  // La ventana solo muestra Stock Papel.
+
+  mainWindow.webContents.setWindowOpenHandler(
+    () => ({
+      action: "deny"
+    })
+  );
+
+  mainWindow.webContents.on(
+    "will-navigate",
+    (event, destino) => {
+
+      if (
+        URL.parse(destino)?.origin !==
+        URL.parse(mainWindow.webContents.getURL())?.origin
+      ) {
+        event.preventDefault();
+      }
+
+    }
+  );
 
 
   mainWindow.on(
@@ -158,58 +187,62 @@ function guardarConfiguracion(
 
 
 // =====================================================
-// COMPROBAR SERVIDOR
+// SERVIDOR DE CONFIANZA
 // =====================================================
 
-function comprobarServidor(
-  url
+// Huella del certificado del único servidor al que
+// se conecta esta aplicación.
+let huellaConfiada = null;
+
+function confiarEn(
+  servidor
 ) {
 
-  return new Promise(
-    (resolve) => {
+  huellaConfiada =
+    servidor.huella;
 
-      const request =
-        http.get(
-          url,
-          {
-            timeout: 3000,
-          },
-          (response) => {
-
-            response.resume();
-
-            resolve(
-              response.statusCode >= 200 &&
-              response.statusCode < 500
-            );
-
-          }
-        );
-
-
-      request.on(
-        "timeout",
-        () => {
-
-          request.destroy();
-
-          resolve(false);
-
-        }
-      );
-
-
-      request.on(
-        "error",
-        () => {
-
-          resolve(false);
-
-        }
-      );
-
-    }
+  guardarConfiguracion(
+    servidor
   );
+
+}
+
+async function preguntarConfianza(
+  servidor,
+  cambio
+) {
+
+  const { response } =
+    await dialog.showMessageBox({
+      type: cambio
+        ? "warning"
+        : "question",
+
+      title: "Stock Papel",
+
+      message: cambio
+        ? "El servidor no es el que esta PC conocía."
+        : "¿Es este tu servidor Stock Papel?",
+
+      detail:
+        `Código: ${codigoDe(servidor.huella)}\n` +
+        `Dirección: ${servidor.ip}\n\n` +
+        "Comparalo con el código que muestra Stock Papel Server en la PC del servidor. " +
+        "Si no coincide, no te conectes: otro equipo de la red puede estar haciéndose pasar por él." +
+        (cambio
+          ? "\n\nEs normal que cambie solo si se reinstaló el servidor en otra PC."
+          : ""),
+
+      buttons: [
+        "No conectar",
+        "El código coincide"
+      ],
+
+      defaultId: 0,
+      cancelId: 0,
+    });
+
+  return response === 1;
 
 }
 
@@ -217,49 +250,45 @@ function comprobarServidor(
 // =====================================================
 // BUSCAR SERVIDOR
 // =====================================================
+//
+// "interactivo" es false cuando lo pide la interfaz ya abierta:
+// en ese caso solo sirve el servidor de confianza.
+//
+// Devuelve { servidor, motivo }.
+//
+// =====================================================
 
-async function obtenerServidor() {
+async function obtenerServidor(
+  interactivo
+) {
+
+  const configuracion =
+    obtenerConfiguracion();
+
+  const huella =
+    esHuella(configuracion?.huella)
+      ? configuracion.huella
+      : null;
+
+  huellaConfiada =
+    huella;
+
 
   // ---------------------------------------------------
   // 1. INTENTAR ÚLTIMO SERVIDOR
   // ---------------------------------------------------
 
-  const configuracion =
-    obtenerConfiguracion();
-
-
   if (
-    configuracion?.url
+    huella &&
+    await comprobarServidor(
+      configuracion.url,
+      huella
+    )
   ) {
 
-    console.log(
-      "Último servidor:",
-      configuracion.url
-    );
-
-
-    const responde =
-      await comprobarServidor(
-        configuracion.url
-      );
-
-
-    if (responde) {
-
-      console.log(
-        "Servidor disponible:",
-        configuracion.url
-      );
-
-
-      return configuracion;
-
-    }
-
-
-    console.log(
-      "El último servidor no responde."
-    );
+    return {
+      servidor: configuracion
+    };
 
   }
 
@@ -268,45 +297,108 @@ async function obtenerServidor() {
   // 2. BUSCAR POR UDP
   // ---------------------------------------------------
 
-  console.log(
-    "Buscando servidor por UDP..."
-  );
-
-
-  const servidor =
+  const {
+    servidor,
+    rechazados,
+  } =
     await buscarServidor(
-      8000
+      async (candidato) => {
+
+        // Backend de desarrollo, sin cifrar.
+        if (!candidato.huella) {
+          return !app.isPackaged && !huella;
+        }
+
+        return (
+          (!huella || candidato.huella === huella) &&
+          await comprobarServidor(
+            candidato.url,
+            candidato.huella
+          )
+        );
+
+      }
     );
 
+  if (
+    servidor &&
+    (huella || !servidor.huella)
+  ) {
 
-  if (servidor) {
+    // La dirección cambió, pero es el mismo servidor.
+    if (huella) {
+      confiarEn(servidor);
+    }
 
-    console.log(
-      "Servidor encontrado:",
-      servidor.url
-    );
-
-
-    guardarConfiguracion(
-      servidor
-    );
-
-
-    return servidor;
+    return { servidor };
 
   }
 
 
   // ---------------------------------------------------
-  // 3. NO ENCONTRADO
+  // 3. SERVIDOR DESCONOCIDO: DECIDE EL USUARIO
   // ---------------------------------------------------
 
-  console.log(
-    "No se encontró ningún servidor."
-  );
+  let desconocido =
+    servidor;
 
+  for (const candidato of rechazados) {
 
-  return null;
+    if (
+      !desconocido &&
+      candidato.huella &&
+      await comprobarServidor(
+        candidato.url,
+        candidato.huella
+      )
+    ) {
+      desconocido =
+        candidato;
+    }
+
+  }
+
+  if (
+    desconocido &&
+    interactivo
+  ) {
+
+    if (
+      await preguntarConfianza(
+        desconocido,
+        Boolean(huella)
+      )
+    ) {
+
+      confiarEn(desconocido);
+
+      return {
+        servidor: desconocido
+      };
+
+    }
+
+    return {
+      motivo:
+        "No se confirmó el código del servidor encontrado."
+    };
+
+  }
+
+  if (
+    rechazados.some(
+      (candidato) => !candidato.huella
+    )
+  ) {
+
+    return {
+      motivo:
+        "El servidor encontrado no usa conexión cifrada. Actualizá Stock Papel Server."
+    };
+
+  }
+
+  return {};
 
 }
 
@@ -322,8 +414,11 @@ async function conectarServidor() {
   );
 
 
-  const servidor =
-    await obtenerServidor();
+  const {
+    servidor,
+    motivo,
+  } =
+    await obtenerServidor(true);
 
 
   if (!servidor) {
@@ -343,6 +438,7 @@ async function conectarServidor() {
         "No se encontró el servidor Stock Papel.",
 
       detail:
+        motivo ||
         "Verificá que Stock Papel Server esté iniciado y que ambas computadoras estén conectadas a la misma red.",
 
       buttons: [
@@ -437,7 +533,10 @@ ipcMain.handle(
   "buscar-servidor",
   async () => {
 
-    return await obtenerServidor();
+    const { servidor } =
+      await obtenerServidor(false);
+
+    return servidor || null;
 
   }
 );
@@ -449,6 +548,29 @@ ipcMain.handle(
 
 app.whenReady().then(
   async () => {
+
+    // -2: rechazar. No se consulta a Windows, porque el
+    // certificado es propio del servidor.
+
+    session.defaultSession.setCertificateVerifyProc(
+      (peticion, responder) => {
+
+        let coincide = false;
+
+        try {
+          coincide =
+            huellaConfiada !== null &&
+            huellaDe(peticion.certificate.data) === huellaConfiada;
+        } catch {}
+
+        responder(
+          coincide
+            ? 0
+            : -2
+        );
+
+      }
+    );
 
     createWindow();
 
