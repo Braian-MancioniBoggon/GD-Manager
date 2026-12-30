@@ -1,132 +1,16 @@
-const mongoose = require("mongoose");
-
 const Movimiento = require("../models/Movimiento");
 const Stock = require("../models/Stock");
-const Producto = require("../models/Producto");
 
-// ========================================
-// VALIDACIONES
-// ========================================
-
-function esIdValido(id) {
-  return (
-    typeof id === "string" &&
-    mongoose.isValidObjectId(id)
-  );
-}
-
-function esCantidadValida(cantidad) {
-  return (
-    Number.isSafeInteger(cantidad) &&
-    cantidad > 0
-  );
-}
-
-function normalizarTexto(texto) {
-  return typeof texto === "string"
-    ? texto.trim()
-    : "";
-}
-
-const MENSAJE_CANTIDAD =
-  "La cantidad debe ser un número entero mayor a cero, sin puntos ni comas";
-
-// Devuelve { codigo, mensaje } si el producto no admite movimientos.
-async function errorDeProducto(productoId) {
-  if (!esIdValido(productoId)) {
-    return {
-      codigo: 400,
-      mensaje: "Seleccioná un producto válido",
-    };
-  }
-
-  const producto =
-    await Producto.findById(productoId);
-
-  if (!producto) {
-    return {
-      codigo: 404,
-      mensaje: "Producto no encontrado",
-    };
-  }
-
-  if (!producto.activo) {
-    return {
-      codigo: 400,
-      mensaje: "El producto está desactivado",
-    };
-  }
-
-  return null;
-}
-
-// ========================================
-// SUMAR O RESTAR HOJAS
-// ========================================
-//
-// MongoDB aplica la condición y el cambio en un
-// solo paso: dos usuarios a la vez no se pisan ni
-// pueden retirar más de lo que hay.
-//
-// Devuelve null si no hay stock que cumpla la condición.
-//
-// ========================================
-
-async function moverStock({
-  productoId,
-  usuarioId,
-  tipo,
-  cantidad,
-  observacion,
-}) {
-  const esEgreso = tipo === "EGRESO";
-
-  const delta = esEgreso
-    ? -cantidad
-    : cantidad;
-
-  const filtro = { productoId };
-
-  if (esEgreso) {
-    filtro.hojas = { $gte: cantidad };
-  }
-
-  const anterior =
-    await Stock.findOneAndUpdate(
-      filtro,
-      { $inc: { hojas: delta } },
-      { returnDocument: "before" }
-    );
-
-  if (!anterior) {
-    return null;
-  }
-
-  try {
-
-    return await Movimiento.create({
-      productoId,
-      usuario: usuarioId,
-      tipo,
-      cantidad,
-      stockAnterior: anterior.hojas,
-      stockNuevo: anterior.hojas + delta,
-      valorMostradoWidget:
-        `${esEgreso ? "-" : "+"}${cantidad} hojas`,
-      observacion,
-    });
-
-  } catch (error) {
-
-    // Sin historial no puede quedar el cambio de stock.
-    await Stock.updateOne(
-      { productoId },
-      { $inc: { hojas: -delta } }
-    );
-
-    throw error;
-  }
-}
+const {
+  MENSAJE_CANTIDAD,
+  LARGO_MAXIMO_ORDEN,
+  esCantidadValida,
+  normalizarTexto,
+  errorDeProducto,
+  errorDeItems,
+  moverStock,
+  ingresarItems,
+} = require("../utils/movimientosStock");
 
 const ingreso = async (req, res) => {
   try {
@@ -185,77 +69,35 @@ const ingreso = async (req, res) => {
 // ========================================
 
 const ingresoMasivo = async (req, res) => {
-  const registrados = [];
-
   try {
     const { items, observacion } = req.body;
 
-    if (
-      !Array.isArray(items) ||
-      items.length === 0 ||
-      items.length > 500
-    ) {
-      return res.status(400).json({
-        mensaje:
-          "La lista debe tener entre 1 y 500 ítems",
-      });
-    }
+    const errorItems =
+      await errorDeItems(items);
 
-    // Primero se valida toda la lista.
-
-    for (const [indice, item] of items.entries()) {
-
-      if (!esCantidadValida(item?.cantidad)) {
-        return res.status(400).json({
-          mensaje:
-            `Ítem ${indice + 1}: ${MENSAJE_CANTIDAD}`,
+    if (errorItems) {
+      return res
+        .status(errorItems.codigo)
+        .json({
+          mensaje: errorItems.mensaje,
         });
-      }
-
-      const errorProducto =
-        await errorDeProducto(item.productoId);
-
-      if (errorProducto) {
-        return res
-          .status(errorProducto.codigo)
-          .json({
-            mensaje:
-              `Ítem ${indice + 1}: ${errorProducto.mensaje}`,
-          });
-      }
     }
 
     const texto =
       normalizarTexto(observacion);
 
-    for (const item of items) {
-
-      const movimiento = await moverStock({
-        productoId: item.productoId,
-        usuarioId: req.usuario._id,
-        tipo: "INGRESO",
-        cantidad: item.cantidad,
-        observacion: texto
-          ? `Ingreso masivo: ${texto}`
-          : "Ingreso masivo",
-      });
-
-      if (!movimiento) {
-        throw new Error(
-          `Stock no encontrado para el producto ${item.productoId}`
-        );
-      }
-
-      registrados.push({
-        movimientoId: movimiento._id,
-        productoId: item.productoId,
-        cantidad: item.cantidad,
-      });
-    }
+    const registrados = await ingresarItems({
+      items,
+      usuarioId: req.usuario._id,
+      observacion: texto
+        ? `Ingreso masivo: ${texto}`
+        : "Ingreso masivo",
+      enTransaccion: req.enTransaccion,
+    });
 
     return res.status(201).json({
       mensaje: "Ingreso masivo registrado",
-      registrados: registrados.length,
+      registrados,
     });
 
   } catch (error) {
@@ -265,49 +107,11 @@ const ingresoMasivo = async (req, res) => {
       error
     );
 
-    // La transacción descarta todo. Sin ella,
-    // se deshace lo que se haya llegado a registrar.
-
-    try {
-
-      while (
-        !req.enTransaccion &&
-        registrados.length > 0
-      ) {
-
-        const item =
-          registrados[registrados.length - 1];
-
-        await Stock.updateOne(
-          { productoId: item.productoId },
-          { $inc: { hojas: -item.cantidad } }
-        );
-
-        registrados.pop();
-
-        await Movimiento.deleteOne({
-          _id: item.movimientoId,
-        });
-      }
-
-    } catch (errorReversion) {
-
-      console.error(
-        "No se pudo deshacer el ingreso masivo. Pendientes:",
-        registrados,
-        errorReversion
-      );
-
-      return res.status(500).json({
-        mensaje:
-          "El ingreso masivo falló y quedó incompleto. " +
-          "Revisá el historial antes de volver a cargarlo.",
-      });
-    }
-
     return res.status(500).json({
-      mensaje:
-        "No se pudo completar el ingreso masivo. No se registró ningún ítem.",
+      mensaje: error.incompleto
+        ? "El ingreso masivo falló y quedó incompleto. " +
+          "Revisá el historial antes de volver a cargarlo."
+        : "No se pudo completar el ingreso masivo. No se registró ningún ítem.",
     });
   }
 };
@@ -319,6 +123,16 @@ const egreso = async (req, res) => {
       cantidad,
       observacion,
     } = req.body;
+
+    const orden =
+      normalizarTexto(req.body.orden);
+
+    if (orden.length > LARGO_MAXIMO_ORDEN) {
+      return res.status(400).json({
+        mensaje:
+          `El número de orden admite hasta ${LARGO_MAXIMO_ORDEN} caracteres`,
+      });
+    }
 
     if (!esCantidadValida(cantidad)) {
       return res.status(400).json({
@@ -342,6 +156,7 @@ const egreso = async (req, res) => {
       usuarioId: req.usuario._id,
       tipo: "EGRESO",
       cantidad,
+      orden,
       observacion:
         normalizarTexto(observacion),
     });

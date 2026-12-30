@@ -10,6 +10,7 @@ require("dotenv").config();
 const productoRoutes = require("./routes/productoRoutes");
 const movimientoRoutes = require("./routes/movimientoRoutes");
 const stockRoutes = require("./routes/stockRoutes");
+const pedidoRoutes = require("./routes/pedidoRoutes");
 const usuarioRoutes = require("./routes/usuarioRoutes");
 const dashboardRoutes = require("./routes/dashboardRoutes");
 const { iniciarDiscovery, detenerDiscovery, } = require("./discovery/serverDiscovery");
@@ -76,6 +77,7 @@ app.get("/api", (req, res) => {
 app.use("/api/productos", productoRoutes);
 app.use("/api/movimientos", movimientoRoutes);
 app.use("/api/stock", stockRoutes);
+app.use("/api/pedidos", pedidoRoutes);
 app.use("/api/usuarios", usuarioRoutes);
 app.use("/api/dashboard", dashboardRoutes);
 app.use("/api/caja", cajaRoutes);

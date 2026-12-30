@@ -5,6 +5,7 @@ import Sidebar from "../../../shared/components/Sidebar";
 import StockTable from "../components/tables/StockTable";
 import DetalleProducto from "../components/cards/DetalleProducto";
 import HistorialPage from "../../historial/pages/HistorialPage";
+import PedidosPage from "../../pedidos/pages/PedidosPage";
 import DashboardPage from "../../dashboard/pages/DashboardPage";
 import ConfiguracionPage from "../../configuracion/pages/ConfiguracionPage";
 import ModalMiPerfil from "../../auth/components/modals/ModalMiPerfil";
@@ -36,6 +37,7 @@ export default function StockPage() {
         onAjuste={() => abrirAjuste()}
         onHistorial={() => setPantalla("historial")}
         onStock={() => setPantalla("stock")}
+        onPedidos={() => setPantalla("pedidos")}
         onCaja={() => setPantalla("caja")}
         onCajasAnteriores={abrirCajasAnteriores}
         onCheques={() => setPantalla("cheques")}
@@ -92,6 +94,7 @@ export default function StockPage() {
           />
         )}
         {pantalla === "historial" && <HistorialPage />}
+        {pantalla === "pedidos" && <PedidosPage />}
         {pantalla === "configuracion" && <ConfiguracionPage />}
       </Box>
 

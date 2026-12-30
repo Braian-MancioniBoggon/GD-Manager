@@ -35,6 +35,7 @@ export default function StockEgresoModal({
   const [gramaje, setGramaje] = useState("");
   const [productoId, setProductoId] = useState("");
   const [cantidad, setCantidad] = useState("");
+  const [orden, setOrden] = useState("");
   const [observacion, setObservacion] = useState("");
   const [guardando, setGuardando] = useState(false);
   const { refrescarStock } = useStock();  
@@ -104,6 +105,7 @@ export default function StockEgresoModal({
     setGramaje("");
     setProductoId("");
     setCantidad("");
+    setOrden("");
     setObservacion("");
   };
 
@@ -124,6 +126,7 @@ export default function StockEgresoModal({
         await retirarPapel({
           productoId,
           cantidad: Number(cantidad),
+          orden,
           observacion,
         });
 
@@ -275,6 +278,23 @@ export default function StockEgresoModal({
                 value={cantidad}
                 onChange={(e) =>
                   setCantidad(
+                    e.target.value
+                  )
+                }
+              />
+            </FormControl>
+
+            <FormControl>
+              <FormLabel>
+                Número de orden
+              </FormLabel>
+
+              <Input
+                value={orden}
+                maxLength={40}
+                placeholder="Opcional"
+                onChange={(e) =>
+                  setOrden(
                     e.target.value
                   )
                 }

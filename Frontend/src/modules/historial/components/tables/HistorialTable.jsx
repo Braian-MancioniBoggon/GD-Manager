@@ -27,6 +27,8 @@ export default function HistorialTable({
           <Th>Papel</Th>
           <Th>Movimiento</Th>
           <Th>Cantidad</Th>
+          <Th>Orden</Th>
+          <Th>Comentario</Th>
         </Tr>
       </Thead>
 
@@ -94,6 +96,18 @@ export default function HistorialTable({
                     {movimiento.cantidad}
                   </Text>
                 )}
+              </Td>
+
+              <Td>
+                {movimiento.orden || "-"}
+              </Td>
+
+              <Td
+                maxW="320px"
+                whiteSpace="normal"
+                overflowWrap="anywhere"
+              >
+                {movimiento.observacion || "-"}
               </Td>
             </Tr>
           )

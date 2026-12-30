@@ -35,6 +35,18 @@ const movimientoSchema = new mongoose.Schema(
       default: "",
     },
 
+    // Orden de trabajo para la que se retiró el papel.
+    orden: {
+      type: String,
+      default: "",
+    },
+
+    // Pedido de papel que originó el ingreso.
+    pedidoId: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: "PedidoPapel",
+    },
+
     stockAnterior: {
       type: Number,
     },

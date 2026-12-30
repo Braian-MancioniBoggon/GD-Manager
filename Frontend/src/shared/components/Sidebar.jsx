@@ -2,6 +2,7 @@ import { Box, VStack, Icon, Button, Tooltip, Divider, Image } from "@chakra-ui/r
 import {
   FiPackage, FiPlusSquare, FiArchive, FiFilePlus, FiFileMinus, FiRepeat,
   FiClipboard, FiSettings, FiUser, FiCreditCard, FiDollarSign, FiCalendar,
+  FiTruck,
 } from "react-icons/fi";
 import { logo } from "../assets/index";
 import { useUsuario } from "../../modules/auth/context/UsuarioContext";
@@ -10,17 +11,20 @@ import { puedeCambiarServidor } from "../utils/clienteEscritorio";
 
 export default function Sidebar({
   onDashboard, onNuevoProducto, onIngreso, onIngresoMasivo, onEgreso, onAjuste,
-  onHistorial, onStock, onConfiguracion, onPerfil, onCaja, onCheques, onCajasAnteriores,
+  onHistorial, onStock, onPedidos, onConfiguracion, onPerfil, onCaja, onCheques, onCajasAnteriores,
 }) {
   const { tienePermiso } = useUsuario();
 
   return (
-    <Box w="80px" bg="white" borderRight="1px solid" borderColor="gray.200" p={4} position="sticky" top="0" h="100vh">
+    <Box w="80px" bg="white" borderRight="1px solid" borderColor="gray.200" p={4} position="sticky" top="0" h="100vh" overflowY="auto" sx={{ scrollbarWidth: "none" }}>
       <VStack spacing={4}>
         <Tooltip label="Inicio" placement="right"><Button variant="ghost" w="100%" p={1} onClick={onDashboard}><Image src={logo} boxSize={12} objectFit="contain" /></Button></Tooltip>
         <Divider />
         {tienePermiso(...LECTURA_STOCK) && (
           <Tooltip label="Stock Papel" placement="right"><Button variant="ghost" w="100%" onClick={onStock}><Icon as={FiPackage} boxSize={5} /></Button></Tooltip>
+        )}
+        {tienePermiso(...LECTURA_STOCK) && (
+          <Tooltip label="Pedidos de papel" placement="right"><Button variant="ghost" w="100%" aria-label="Pedidos de papel" onClick={onPedidos}><Icon as={FiTruck} boxSize={5} /></Button></Tooltip>
         )}
         {tienePermiso("ver_caja", "ver_cheques") && <Divider />}
         {tienePermiso("ver_caja") && (
