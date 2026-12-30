@@ -1,0 +1,44 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8">
+  <meta
+    http-equiv="Content-Security-Policy"
+    content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'"
+  >
+  <title>Stock Papel</title>
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <img src="../../assets/icon.ico" alt="" width="56" height="56">
+
+  <main id="vista-lista">
+    <h1 id="titulo" role="status">Buscando servidores…</h1>
+    <p id="detalle"></p>
+    <p id="aviso" class="aviso" role="alert" hidden></p>
+    <ul id="servidores"></ul>
+    <button id="reintentar" class="secundario" hidden>Buscar de nuevo</button>
+  </main>
+
+  <main id="vista-codigo" hidden>
+    <h1>Conectar con <span id="codigo-nombre"></span></h1>
+    <p>
+      Es la primera vez que esta PC usa este servidor. Compará el código con
+      el que muestra Stock Papel Server:
+    </p>
+    <p id="codigo" class="codigo"></p>
+    <p id="codigo-ip"></p>
+    <p id="codigo-aviso" class="aviso" hidden>
+      Tiene el mismo nombre que un servidor que ya conocés, pero no es el
+      mismo. Si no lo reinstalaste, no te conectes.
+    </p>
+    <p>Si no coincide, no te conectes: puede ser otro equipo.</p>
+    <div class="acciones">
+      <button id="volver" class="secundario">Volver</button>
+      <button id="confirmar">El código coincide</button>
+    </div>
+  </main>
+
+  <script src="selector.js"></script>
+</body>
+</html>

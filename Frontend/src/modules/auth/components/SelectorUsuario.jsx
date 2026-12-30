@@ -21,6 +21,7 @@ import TarjetaUsuario from "./cards/TarjetaUsuario";
 
 import { useUsuario } from "../context/UsuarioContext";
 import { logo } from "../../../shared/assets";
+import { puedeCambiarServidor } from "../../../shared/utils/clienteEscritorio";
 
 export default function SelectorUsuario() {
   const [usuarios, setUsuarios] = useState([]);
@@ -156,6 +157,17 @@ export default function SelectorUsuario() {
             </WrapItem>
           ))}
         </Wrap>
+
+        {puedeCambiarServidor() && (
+          <Button
+            variant="link"
+            color="gray.400"
+            fontWeight="400"
+            onClick={() => window.stockPapel.cambiarServidor()}
+          >
+            Cambiar de servidor
+          </Button>
+        )}
       </VStack>
 
       <ModalNuevoUsuario

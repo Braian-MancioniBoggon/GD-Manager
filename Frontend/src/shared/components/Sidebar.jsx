@@ -6,6 +6,7 @@ import {
 import { logo } from "../assets/index";
 import { useUsuario } from "../../modules/auth/context/UsuarioContext";
 import { CONFIGURACION, LECTURA_STOCK } from "../utils/permisos";
+import { puedeCambiarServidor } from "../utils/clienteEscritorio";
 
 export default function Sidebar({
   onDashboard, onNuevoProducto, onIngreso, onIngresoMasivo, onEgreso, onAjuste,
@@ -51,7 +52,7 @@ export default function Sidebar({
           <Tooltip label="Historial" placement="right"><Button variant="ghost" w="100%" onClick={onHistorial}><Icon as={FiClipboard} boxSize={5} /></Button></Tooltip>
         )}
         <Divider />
-        {tienePermiso(...CONFIGURACION) && (
+        {(tienePermiso(...CONFIGURACION) || puedeCambiarServidor()) && (
           <Tooltip label="Configuración" placement="right"><Button variant="ghost" w="100%" onClick={onConfiguracion}><Icon as={FiSettings} boxSize={5} /></Button></Tooltip>
         )}
         <Tooltip label="Mi perfil" placement="right"><Button variant="ghost" w="100%" onClick={onPerfil}><Icon as={FiUser} boxSize={5} /></Button></Tooltip>

@@ -19,11 +19,17 @@ from "./UsuariosPage";
 import RolesPage
 from "./RolesPage";
 
+import ServidorPage
+from "./ServidorPage";
+
 import { useUsuario }
 from "../../auth/context/UsuarioContext";
 
 import { GESTION_PAPELES }
 from "../../../shared/utils/permisos";
+
+import { puedeCambiarServidor }
+from "../../../shared/utils/clienteEscritorio";
 
 export default function ConfiguracionPage(){
 
@@ -33,6 +39,7 @@ export default function ConfiguracionPage(){
     tienePermiso(...GESTION_PAPELES) && "papeles",
     tienePermiso("administrar_usuarios") && "usuarios",
     tienePermiso("administrar_roles") && "roles",
+    puedeCambiarServidor() && "servidor",
   ].filter(Boolean);
 
   const [
@@ -93,6 +100,16 @@ export default function ConfiguracionPage(){
           &&
 
           <RolesPage/>
+
+        }
+
+        {
+
+          vista==="servidor"
+
+          &&
+
+          <ServidorPage/>
 
         }
 

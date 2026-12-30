@@ -10,6 +10,7 @@ import {
   FiPackage,
   FiUsers,
   FiShield,
+  FiServer,
 } from "react-icons/fi";
 
 export default function SidebarConfiguracion({
@@ -116,6 +117,30 @@ export default function SidebarConfiguracion({
 
         >
           Roles
+        </Button>
+        )}
+
+        {vistas.includes("servidor") && (
+        <Button
+
+          justifyContent="start"
+
+          leftIcon={
+            <Icon as={FiServer}/>
+          }
+
+          variant={
+            vista==="servidor"
+              ? "solid"
+              : "ghost"
+          }
+
+          onClick={()=>
+            setVista("servidor")
+          }
+
+        >
+          Servidor
         </Button>
         )}
 

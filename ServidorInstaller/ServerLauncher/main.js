@@ -30,6 +30,17 @@ const {
 );
 
 const {
+  leerNombre,
+  guardarNombre
+} = require(
+  path.join(
+    obtenerBaseServidor(),
+    "Tools",
+    "identidad.js"
+  )
+);
+
+const {
   HERRAMIENTAS,
   argumentosMongo,
   entornoBackend,
@@ -2592,6 +2603,22 @@ ipcMain.handle(
     return estadoServidor;
 
   }
+);
+
+
+ipcMain.handle(
+  "obtener-nombre",
+  () =>
+    leerNombre()
+);
+
+
+ipcMain.handle(
+  "guardar-nombre",
+  (_, nombre) =>
+    guardarNombre(
+      nombre
+    )
 );
 
 

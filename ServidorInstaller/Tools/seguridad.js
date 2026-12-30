@@ -8,6 +8,7 @@ const {
   DATOS,
   DATOS_MONGO,
   HOST_MONGO,
+  IDENTIDAD,
   PUERTO_API,
   PUERTO_MONGO,
   PUERTO_SEGURO,
@@ -165,6 +166,7 @@ const entornoBackend = () => ({
   PUERTO_SEGURO: String(PUERTO_SEGURO),
   TLS_CLAVE,
   TLS_CERTIFICADO,
+  ARCHIVO_IDENTIDAD: IDENTIDAD,
   MONGO_URI: uri(leerCredenciales().aplicacion, "stock-papel"),
 });
 

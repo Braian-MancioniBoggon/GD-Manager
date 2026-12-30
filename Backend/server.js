@@ -16,6 +16,7 @@ const { iniciarDiscovery, detenerDiscovery, } = require("./discovery/serverDisco
 const cajaRoutes = require("./routes/cajaRoutes");
 const chequeRoutes = require("./routes/chequeRoutes");
 const { esOrigenPermitido } = require("./utils/origenes");
+const { obtenerNombreServidor } = require("./utils/nombreServidor");
 const {
   leerConexionSegura,
   crearServidorDeAviso,
@@ -68,6 +69,7 @@ app.get("/api", (req, res) => {
   res.json({
     ok: true,
     mensaje: "API Stock Papel funcionando",
+    nombre: obtenerNombreServidor(),
   });
 });
 

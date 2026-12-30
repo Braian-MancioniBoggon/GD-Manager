@@ -60,7 +60,7 @@ function iniciarDiscovery(seguridad = {}) {
 
       anunciarServidor();
 
-    }, 5000);
+    }, 2000);
 
   });
 

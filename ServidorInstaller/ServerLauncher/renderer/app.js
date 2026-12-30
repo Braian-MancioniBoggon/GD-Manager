@@ -823,5 +823,78 @@ formAdministrador.addEventListener(
 );
 
 
+// ========================================
+// NOMBRE DEL SERVIDOR
+// ========================================
+
+const formNombre =
+  document.getElementById(
+    "form-nombre"
+  );
+
+const campoNombre =
+  document.getElementById(
+    "nombre-nuevo"
+  );
+
+const mensajeNombre =
+  document.getElementById(
+    "nombre-mensaje"
+  );
+
+async function cargarNombre() {
+
+  const nombre =
+    await window.stockPapel.obtenerNombre();
+
+  document.getElementById("nombre-servidor").textContent =
+    nombre;
+
+  campoNombre.value =
+    nombre;
+
+}
+
+document
+  .getElementById("btn-nombre")
+  .addEventListener(
+    "click",
+    () => {
+
+      formNombre.hidden =
+        !formNombre.hidden;
+
+      mensajeNombre.textContent =
+        "";
+
+    }
+  );
+
+formNombre.addEventListener(
+  "submit",
+  async (event) => {
+
+    event.preventDefault();
+
+    const resultado =
+      await window.stockPapel
+        .guardarNombre(
+          campoNombre.value
+        );
+
+    if (resultado.ok) {
+      await cargarNombre();
+    }
+
+    mensajeNombre.textContent =
+      resultado.ok
+        ? "Nombre guardado."
+        : resultado.mensaje;
+
+  }
+);
+
+
+cargarNombre();
 cargarEstadoInicial();
 cargarInicioWindows();

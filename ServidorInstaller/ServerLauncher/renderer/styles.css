@@ -271,6 +271,14 @@ button {
    BOTÓN PRINCIPAL
 ======================================== */
 
+.server-panel .server-name {
+  margin-bottom: 8px;
+}
+
+.server-name strong {
+  color: #222;
+}
+
 .server-code[hidden] {
   display: none;
 }

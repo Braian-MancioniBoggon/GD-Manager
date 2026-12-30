@@ -131,6 +131,10 @@
             Esperando a que Stock Papel Server esté disponible.
           </p>
 
+          <p class="server-name">
+            Nombre: <strong id="nombre-servidor"></strong>
+          </p>
+
           <p id="codigo-servidor" class="server-code" hidden>
             Código de este servidor
             <strong id="codigo-valor"></strong>
@@ -252,6 +256,40 @@
               </span>
 
             </button>
+
+            <button id="btn-nombre" class="option-button">
+
+              <span class="option-icon">
+                🏷
+              </span>
+
+              <span>
+                Nombre del servidor
+              </span>
+
+            </button>
+
+            <form id="form-nombre" class="option-form" hidden>
+
+              <p>
+                Es el que ven las demás PCs al elegir a qué servidor conectarse.
+              </p>
+
+              <input
+                id="nombre-nuevo"
+                aria-label="Nombre del servidor"
+                autocomplete="off"
+                maxlength="40"
+                required
+              >
+
+              <button type="submit">
+                Guardar
+              </button>
+
+              <p id="nombre-mensaje" role="status"></p>
+
+            </form>
 
             <button id="btn-administrador" class="option-button">
 

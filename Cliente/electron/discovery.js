@@ -44,7 +44,6 @@ function leerAnuncio(mensaje, ip) {
 
   return {
     id: datos.id,
-    nombre: "Stock Papel",
     ip,
     puerto,
     huella: segura ? datos.huella : null,
@@ -53,75 +52,71 @@ function leerAnuncio(mensaje, ip) {
 }
 
 // =====================================================
-// BUSCAR SERVIDOR
+// ESCUCHAR ANUNCIOS
 // =====================================================
 //
-// Consulta "aceptar" por cada servidor que se anuncia, y termina con el
-// primero aceptado. Un anuncio falso no impide encontrar al verdadero.
+// Avisa una vez por cada servidor distinto que se anuncia. Devuelve
+// una función para dejar de escuchar.
 //
-// Devuelve { servidor, rechazados }.
+// "conocidas" son las huellas de los servidores de confianza: se atienden
+// siempre, aunque alguien sature la red con anuncios falsos.
 //
 // =====================================================
 
-function buscarServidor(aceptar, timeout = 8000) {
-  return new Promise((resolve) => {
-    const socket = dgram.createSocket("udp4");
-    const analizados = new Set();
-    const rechazados = [];
-    let finalizado = false;
+function escucharServidores(alEncontrar, conocidas = new Set()) {
+  const socket = dgram.createSocket("udp4");
+  const vistos = new Set();
+  let desconocidos = 0;
+  let cerrado = false;
 
-    function finalizar(servidor) {
-      if (finalizado) {
-        return;
-      }
+  function cerrar() {
+    if (!cerrado) {
+      cerrado = true;
+      socket.close();
+    }
+  }
 
-      finalizado = true;
-      clearTimeout(limite);
+  socket.on("message", (mensaje, { address }) => {
+    const servidor = leerAnuncio(mensaje, address);
 
-      try {
-        socket.close();
-      } catch {}
-
-      resolve({ servidor, rechazados });
+    if (!servidor) {
+      return;
     }
 
-    const limite = setTimeout(() => finalizar(null), timeout);
+    const clave = `${servidor.url} ${servidor.huella}`;
 
-    socket.on("message", async (mensaje, { address }) => {
-      const servidor = leerAnuncio(mensaje, address);
+    if (vistos.has(clave)) {
+      return;
+    }
 
-      if (!servidor) {
-        return;
-      }
+    if (
+      !conocidas.has(servidor.huella) &&
+      ++desconocidos > MAXIMO_ANUNCIOS
+    ) {
+      return;
+    }
 
-      const clave = `${servidor.url} ${servidor.huella}`;
+    vistos.add(clave);
 
-      if (
-        analizados.has(clave) ||
-        analizados.size >= MAXIMO_ANUNCIOS
-      ) {
-        return;
-      }
-
-      analizados.add(clave);
-
-      if (await aceptar(servidor)) {
-        finalizar(servidor);
-      } else {
-        rechazados.push(servidor);
+    // Si no respondió, se vuelve a probar con el próximo anuncio.
+    Promise.resolve(alEncontrar(servidor)).then((aceptado) => {
+      if (!aceptado && conocidas.has(servidor.huella)) {
+        vistos.delete(clave);
       }
     });
-
-    socket.on("error", (error) => {
-      console.log("Error UDP:", error.message);
-      finalizar(null);
-    });
-
-    socket.bind(DISCOVERY_PORT, "0.0.0.0");
   });
+
+  socket.on("error", (error) => {
+    console.log("Error UDP:", error.message);
+    cerrar();
+  });
+
+  socket.bind(DISCOVERY_PORT, "0.0.0.0");
+
+  return cerrar;
 }
 
 module.exports = {
   leerAnuncio,
-  buscarServidor,
+  escucharServidores,
 };

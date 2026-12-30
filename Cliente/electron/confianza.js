@@ -19,11 +19,24 @@ const codigoDe = (huella) =>
     .match(/.{4}/g)
     .join("-");
 
+const LARGO_MAXIMO_RESPUESTA = 10000;
+
+// El nombre lo escribe otra PC: se muestra acotado y en una sola línea.
+function limpiarNombre(nombre) {
+  const texto =
+    typeof nombre === "string"
+      ? nombre.replace(/[\p{C}\s]+/gu, " ").trim().slice(0, 40)
+      : "";
+
+  return texto || "Servidor sin nombre";
+}
+
 // Comprueba que en esa dirección responda el servidor con esa huella.
+// Devuelve { nombre }, o null si no es él.
 function comprobarServidor(url, huella) {
   return new Promise((resolve) => {
     if (!esHuella(huella) || !String(url).startsWith("https://")) {
-      resolve(false);
+      resolve(null);
       return;
     }
 
@@ -38,17 +51,42 @@ function comprobarServidor(url, huella) {
       (respuesta) => {
         const { raw } = respuesta.socket.getPeerCertificate();
 
-        respuesta.resume();
-        resolve(
-          Boolean(raw) &&
-            huellaDe(raw) === huella &&
-            respuesta.statusCode === 200
-        );
+        if (
+          !raw ||
+          huellaDe(raw) !== huella ||
+          respuesta.statusCode !== 200
+        ) {
+          peticion.destroy();
+          resolve(null);
+          return;
+        }
+
+        let texto = "";
+
+        respuesta.setEncoding("utf8");
+        respuesta.on("data", (parte) => {
+          texto += parte;
+
+          if (texto.length > LARGO_MAXIMO_RESPUESTA) {
+            peticion.destroy();
+            resolve(null);
+          }
+        });
+        respuesta.on("error", () => resolve(null));
+        respuesta.on("end", () => {
+          let nombre;
+
+          try {
+            ({ nombre } = JSON.parse(texto));
+          } catch {}
+
+          resolve({ nombre: limpiarNombre(nombre) });
+        });
       }
     );
 
     peticion.on("timeout", () => peticion.destroy());
-    peticion.on("error", () => resolve(false));
+    peticion.on("error", () => resolve(null));
   });
 }
 
@@ -56,5 +94,6 @@ module.exports = {
   esHuella,
   huellaDe,
   codigoDe,
+  limpiarNombre,
   comprobarServidor,
 };

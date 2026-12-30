@@ -22,6 +22,7 @@ module.exports = {
   PUERTO_SEGURO,
   DATOS,
   SEGURIDAD: path.join(DATOS, "seguridad"),
+  IDENTIDAD: path.join(DATOS, "identidad.json"),
   NODE: path.join(BASE, "Node", "node.exe"),
   MONGOD: path.join(BASE, "Mongodb", "bin", "mongod.exe"),
   BACKEND: path.join(BASE, "Backend"),

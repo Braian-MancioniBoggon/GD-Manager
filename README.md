@@ -323,7 +323,9 @@ El servidor necesita libres los puertos 27017, 5000 y 5443. Si el firewall tiene
 
 El servidor atiende en `https://NOMBRE-DE-LA-PC:5443`. El puerto 5000 solo muestra un aviso con la dirección nueva.
 
-**Cliente de escritorio.** La primera vez muestra un código, que hay que comparar con el de la pestaña **Servidor** de Stock Papel Server. Después solo se conecta a ese servidor, aunque cambie de IP.
+**Cliente de escritorio.** Al abrir busca los servidores de la red. Si hay uno solo y ya lo conoce, entra directo; si hay varios, muestra sus nombres para elegir. La primera vez que se usa cada servidor, muestra un código que hay que comparar con el de la pestaña **Servidor** de Stock Papel Server. Para cambiar de servidor: **Configuración → Servidor**, o el enlace de la pantalla de usuarios. Ahí mismo se activa la conexión automática al último usado, que evita la pregunta aunque haya varios.
+
+**Nombre del servidor.** Se cambia en Stock Papel Server, en **Sistema → Nombre del servidor**. Si no se define, es el nombre de la PC.
 
 **Navegador.** Mostrará una advertencia, porque el certificado es propio. Para quitarla en una PC de confianza, copiar desde el servidor `C:\ProgramData\Stock Papel Server\certificado-stock-papel.crt`, abrirlo e instalarlo en "Entidades de certificación raíz de confianza", y entrar por el nombre de la PC en lugar de la IP.
 

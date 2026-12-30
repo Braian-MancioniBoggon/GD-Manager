@@ -2,617 +2,506 @@ const {
   app,
   BrowserWindow,
   ipcMain,
-  dialog,
   session,
 } = require("electron");
 
 const path = require("path");
-const fs = require("fs");
-const {
-  buscarServidor,
-} = require("./discovery");
 
+const { escucharServidores } = require("./discovery");
 const {
-  esHuella,
-  huellaDe,
-  codigoDe,
-  comprobarServidor,
-} = require("./confianza");
+  leerConocidos,
+  guardarConocido,
+  guardarAutoconectar,
+} = require("./conocidos");
+const { huellaDe, codigoDe, comprobarServidor } = require("./confianza");
+
+const ICONO = path.join(__dirname, "../assets/icon.ico");
+
+const ARCHIVO = () =>
+  path.join(app.getPath("userData"), "servidor.json");
+
+// Los servidores se anuncian cada 2 segundos: en este tiempo
+// aparecen todos los que estén encendidos.
+const ESPERA_BUSQUEDA = 3000;
+
+const ESPERA_REENCUENTRO = 8000;
 
 let mainWindow = null;
+let selector = null;
 
-const CONFIG_FILE = () =>
-  path.join(
-    app.getPath("userData"),
-    "servidor.json"
-  );
+// Servidor de cada ventana. Al cambiar de servidor
+// conviven dos: la anterior y la que se está cargando.
+const conexiones = new WeakMap();
 
+const servidorActual = () =>
+  mainWindow ? conexiones.get(mainWindow.webContents) : null;
+
+// Huellas de los servidores elegidos desde que se abrió la aplicación.
+// Las ventanas solo aceptan sus certificados.
+const aceptadas = new Set();
 
 // =====================================================
-// CREAR VENTANA
+// BÚSQUEDA
 // =====================================================
 
-function createWindow() {
+const encontrados = new Map();
 
-  mainWindow = new BrowserWindow({
+let fase = "buscando";
+let aviso = "";
 
-    width: 1400,
-    height: 900,
+// Al abrir la aplicación puede conectarse sin preguntar. Al cambiar
+// de servidor, o si falló la conexión, siempre se elige a mano.
+let automatico = true;
+let detenerBusqueda = null;
+let temporizador = null;
 
-    minWidth: 1000,
-    minHeight: 700,
+const claveDe = (servidor) => servidor.huella || servidor.url;
 
-    autoHideMenuBar: true,
+function obtenerEstado() {
+  const { ultimo, servidores } = leerConocidos(ARCHIVO());
+  const actual = servidorActual();
 
-    icon: path.join(
-      __dirname,
-      "../assets/icon.ico"
-    ),
+  const lista = [...encontrados.values()].map((servidor) => {
+    const conocido =
+      !servidor.huella ||
+      servidores.some(({ huella }) => huella === servidor.huella);
 
-    webPreferences: {
-
-      preload: path.join(
-        __dirname,
-        "preload.js"
-      ),
-
-      contextIsolation: true,
-
-      nodeIntegration: false,
-
-    },
-
+    return {
+      id: claveDe(servidor),
+      nombre: servidor.nombre,
+      ip: servidor.ip,
+      codigo: servidor.huella && codigoDe(servidor.huella),
+      disponible: servidor.disponible,
+      conocido,
+      ultimo: Boolean(servidor.huella) && servidor.huella === ultimo,
+      conectado: Boolean(actual) && claveDe(servidor) === claveDe(actual),
+      // Otro equipo usando el nombre de un servidor de confianza.
+      repiteNombre:
+        !conocido &&
+        servidores.some(
+          ({ nombre }) =>
+            nombre.toLowerCase() === servidor.nombre.toLowerCase()
+        ),
+    };
   });
 
-
-  // La ventana solo muestra Stock Papel.
-
-  mainWindow.webContents.setWindowOpenHandler(
-    () => ({
-      action: "deny"
-    })
+  lista.sort(
+    (a, b) =>
+      b.ultimo - a.ultimo ||
+      b.conocido - a.conocido ||
+      a.nombre.localeCompare(b.nombre, "es")
   );
 
-  mainWindow.webContents.on(
-    "will-navigate",
-    (event, destino) => {
-
-      if (
-        URL.parse(destino)?.origin !==
-        URL.parse(mainWindow.webContents.getURL())?.origin
-      ) {
-        event.preventDefault();
-      }
-
-    }
-  );
-
-
-  mainWindow.on(
-    "closed",
-    () => {
-
-      mainWindow = null;
-
-    }
-  );
-
+  return { fase, aviso, servidores: lista };
 }
 
-
-// =====================================================
-// LEER CONFIGURACIÓN
-// =====================================================
-
-function obtenerConfiguracion() {
-
-  try {
-
-    if (
-      !fs.existsSync(
-        CONFIG_FILE()
-      )
-    ) {
-
-      return null;
-
-    }
-
-
-    const contenido =
-      fs.readFileSync(
-        CONFIG_FILE(),
-        "utf8"
-      );
-
-
-    return JSON.parse(
-      contenido
-    );
-
-  } catch (error) {
-
-    console.log(
-      "No se pudo leer configuración:",
-      error.message
-    );
-
-    return null;
-
-  }
-
+function actualizarSelector() {
+  selector?.webContents.send("selector:estado", obtenerEstado());
 }
 
-
-// =====================================================
-// GUARDAR CONFIGURACIÓN
-// =====================================================
-
-function guardarConfiguracion(
-  servidor
-) {
-
-  try {
-
-    fs.writeFileSync(
-
-      CONFIG_FILE(),
-
-      JSON.stringify(
-        servidor,
-        null,
-        2
-      ),
-
-      "utf8"
-
-    );
-
-
-    console.log(
-      "Servidor guardado:",
-      servidor.url
-    );
-
-  } catch (error) {
-
-    console.log(
-      "No se pudo guardar servidor:",
-      error.message
-    );
-
-  }
-
+function programarDecision() {
+  temporizador ??= setTimeout(() => {
+    temporizador = null;
+    decidir();
+  }, ESPERA_BUSQUEDA);
 }
 
+function agregar(servidor) {
+  const clave = claveDe(servidor);
 
-// =====================================================
-// SERVIDOR DE CONFIANZA
-// =====================================================
-
-// Huella del certificado del único servidor al que
-// se conecta esta aplicación.
-let huellaConfiada = null;
-
-function confiarEn(
-  servidor
-) {
-
-  huellaConfiada =
-    servidor.huella;
-
-  guardarConfiguracion(
-    servidor
-  );
-
-}
-
-async function preguntarConfianza(
-  servidor,
-  cambio
-) {
-
-  const { response } =
-    await dialog.showMessageBox({
-      type: cambio
-        ? "warning"
-        : "question",
-
-      title: "Stock Papel",
-
-      message: cambio
-        ? "El servidor no es el que esta PC conocía."
-        : "¿Es este tu servidor Stock Papel?",
-
-      detail:
-        `Código: ${codigoDe(servidor.huella)}\n` +
-        `Dirección: ${servidor.ip}\n\n` +
-        "Comparalo con el código que muestra Stock Papel Server en la PC del servidor. " +
-        "Si no coincide, no te conectes: otro equipo de la red puede estar haciéndose pasar por él." +
-        (cambio
-          ? "\n\nEs normal que cambie solo si se reinstaló el servidor en otra PC."
-          : ""),
-
-      buttons: [
-        "No conectar",
-        "El código coincide"
-      ],
-
-      defaultId: 0,
-      cancelId: 0,
-    });
-
-  return response === 1;
-
-}
-
-
-// =====================================================
-// BUSCAR SERVIDOR
-// =====================================================
-//
-// "interactivo" es false cuando lo pide la interfaz ya abierta:
-// en ese caso solo sirve el servidor de confianza.
-//
-// Devuelve { servidor, motivo }.
-//
-// =====================================================
-
-async function obtenerServidor(
-  interactivo
-) {
-
-  const configuracion =
-    obtenerConfiguracion();
-
-  const huella =
-    esHuella(configuracion?.huella)
-      ? configuracion.huella
-      : null;
-
-  huellaConfiada =
-    huella;
-
-
-  // ---------------------------------------------------
-  // 1. INTENTAR ÚLTIMO SERVIDOR
-  // ---------------------------------------------------
-
-  if (
-    huella &&
-    await comprobarServidor(
-      configuracion.url,
-      huella
-    )
-  ) {
-
-    return {
-      servidor: configuracion
-    };
-
-  }
-
-
-  // ---------------------------------------------------
-  // 2. BUSCAR POR UDP
-  // ---------------------------------------------------
-
-  const {
-    servidor,
-    rechazados,
-  } =
-    await buscarServidor(
-      async (candidato) => {
-
-        // Backend de desarrollo, sin cifrar.
-        if (!candidato.huella) {
-          return !app.isPackaged && !huella;
-        }
-
-        return (
-          (!huella || candidato.huella === huella) &&
-          await comprobarServidor(
-            candidato.url,
-            candidato.huella
-          )
-        );
-
-      }
-    );
-
-  if (
-    servidor &&
-    (huella || !servidor.huella)
-  ) {
-
-    // La dirección cambió, pero es el mismo servidor.
-    if (huella) {
-      confiarEn(servidor);
-    }
-
-    return { servidor };
-
-  }
-
-
-  // ---------------------------------------------------
-  // 3. SERVIDOR DESCONOCIDO: DECIDE EL USUARIO
-  // ---------------------------------------------------
-
-  let desconocido =
-    servidor;
-
-  for (const candidato of rechazados) {
-
-    if (
-      !desconocido &&
-      candidato.huella &&
-      await comprobarServidor(
-        candidato.url,
-        candidato.huella
-      )
-    ) {
-      desconocido =
-        candidato;
-    }
-
-  }
-
-  if (
-    desconocido &&
-    interactivo
-  ) {
-
-    if (
-      await preguntarConfianza(
-        desconocido,
-        Boolean(huella)
-      )
-    ) {
-
-      confiarEn(desconocido);
-
-      return {
-        servidor: desconocido
-      };
-
-    }
-
-    return {
-      motivo:
-        "No se confirmó el código del servidor encontrado."
-    };
-
-  }
-
-  if (
-    rechazados.some(
-      (candidato) => !candidato.huella
-    )
-  ) {
-
-    return {
-      motivo:
-        "El servidor encontrado no usa conexión cifrada. Actualizá Stock Papel Server."
-    };
-
-  }
-
-  return {};
-
-}
-
-
-// =====================================================
-// CONECTAR AL SERVIDOR
-// =====================================================
-
-async function conectarServidor() {
-
-  console.log(
-    "Buscando Stock Papel Server..."
-  );
-
-
-  const {
-    servidor,
-    motivo,
-  } =
-    await obtenerServidor(true);
-
-
-  if (!servidor) {
-
-    console.error(
-      "No fue posible encontrar Stock Papel Server."
-    );
-
-
-    await dialog.showMessageBox({
-
-      type: "error",
-
-      title: "Stock Papel",
-
-      message:
-        "No se encontró el servidor Stock Papel.",
-
-      detail:
-        motivo ||
-        "Verificá que Stock Papel Server esté iniciado y que ambas computadoras estén conectadas a la misma red.",
-
-      buttons: [
-        "Reintentar",
-        "Cerrar"
-      ],
-
-      defaultId: 0,
-
-      cancelId: 1,
-
-    }).then(
-      async (resultado) => {
-
-        if (
-          resultado.response === 0
-        ) {
-
-          await conectarServidor();
-
-        } else {
-
-          app.quit();
-
-        }
-
-      }
-    );
-
-
+  if (!selector || encontrados.has(clave)) {
     return;
-
   }
 
+  encontrados.set(clave, servidor);
 
-  console.log(
-    "Cargando frontend:",
-    servidor.url
-  );
+  const { ultimo, autoconectar } = leerConocidos(ARCHIVO());
 
-
-  try {
-
-    await mainWindow.loadURL(
-      servidor.url
-    );
-
-
-    console.log(
-      "✓ Frontend cargado correctamente."
-    );
-
-  } catch (error) {
-
-    console.error(
-      "Error cargando frontend:",
-      error.message
-    );
-
-
-    await dialog.showMessageBox({
-
-      type: "error",
-
-      title: "Stock Papel",
-
-      message:
-        "No se pudo cargar el sistema.",
-
-      detail:
-        `Servidor encontrado en ${servidor.url}, pero no fue posible cargar el frontend.`,
-
-      buttons: [
-        "Cerrar"
-      ],
-
-    });
-
-
-    app.quit();
-
+  if (
+    automatico &&
+    autoconectar &&
+    servidor.huella &&
+    servidor.huella === ultimo
+  ) {
+    conectar(clave);
+    return;
   }
 
+  if (fase === "vacio") {
+    fase = "buscando";
+    programarDecision();
+  }
+
+  actualizarSelector();
 }
 
-
-// =====================================================
-// IPC
-// =====================================================
-
-ipcMain.handle(
-  "buscar-servidor",
-  async () => {
-
-    const { servidor } =
-      await obtenerServidor(false);
-
-    return servidor || null;
-
+// Con un solo servidor disponible, y ya conocido, no hay nada que preguntar.
+function decidir() {
+  if (!selector || fase !== "buscando") {
+    return;
   }
+
+  const { servidores } = obtenerEstado();
+  const disponibles = servidores.filter(({ disponible }) => disponible);
+
+  if (
+    automatico &&
+    disponibles.length === 1 &&
+    disponibles[0].conocido
+  ) {
+    conectar(disponibles[0].id);
+    return;
+  }
+
+  fase = servidores.length ? "lista" : "vacio";
+  actualizarSelector();
+}
+
+function terminarBusqueda() {
+  clearTimeout(temporizador);
+  temporizador = null;
+  detenerBusqueda?.();
+  detenerBusqueda = null;
+}
+
+function iniciarBusqueda(mensaje = "") {
+  terminarBusqueda();
+  encontrados.clear();
+  fase = "buscando";
+  aviso = mensaje;
+  actualizarSelector();
+
+  const { servidores } = leerConocidos(ARCHIVO());
+
+  const comprobar = async (servidor) => {
+    // Sin huella: un backend de desarrollo, o un servidor
+    // anterior que todavía no usa conexión cifrada.
+    if (!servidor.huella) {
+      agregar({
+        ...servidor,
+        nombre: app.isPackaged ? "Servidor desactualizado" : "Desarrollo",
+        disponible: !app.isPackaged,
+      });
+      return true;
+    }
+
+    const respuesta = await comprobarServidor(servidor.url, servidor.huella);
+
+    if (respuesta) {
+      agregar({ ...servidor, ...respuesta, disponible: true });
+    }
+
+    return Boolean(respuesta);
+  };
+
+  // Los conocidos se prueban también en su última dirección,
+  // por si la red no deja pasar los anuncios.
+  servidores.forEach(comprobar);
+
+  detenerBusqueda = escucharServidores(
+    comprobar,
+    new Set(servidores.map(({ huella }) => huella))
+  );
+
+  programarDecision();
+}
+
+// =====================================================
+// VENTANA PARA ELEGIR SERVIDOR
+// =====================================================
+
+function abrirSelector(mensaje) {
+  if (selector) {
+    selector.focus();
+  } else {
+    selector = new BrowserWindow({
+      width: 460,
+      height: 560,
+      resizable: false,
+      maximizable: false,
+      autoHideMenuBar: true,
+      title: "Stock Papel",
+      icon: ICONO,
+      backgroundColor: "#111827",
+      webPreferences: {
+        preload: path.join(__dirname, "selector", "preload.js"),
+        contextIsolation: true,
+        nodeIntegration: false,
+      },
+    });
+
+    bloquearNavegacion(selector);
+
+    selector.on("closed", () => {
+      selector = null;
+      terminarBusqueda();
+    });
+
+    selector.loadFile(path.join(__dirname, "selector", "index.html"));
+  }
+
+  iniciarBusqueda(mensaje);
+}
+
+// Solo la ventana de selección puede elegir un servidor.
+const desdeSelector = (evento) =>
+  Boolean(selector) && evento.sender === selector.webContents;
+
+ipcMain.handle("selector:obtener-estado", (evento) =>
+  desdeSelector(evento) ? obtenerEstado() : null
 );
 
+ipcMain.handle("selector:reintentar", (evento) => {
+  if (desdeSelector(evento) && fase !== "conectando") {
+    iniciarBusqueda();
+  }
+});
+
+ipcMain.handle("selector:conectar", (evento, id, codigoComparado) => {
+  if (!desdeSelector(evento) || fase === "conectando") {
+    return;
+  }
+
+  const servidor = obtenerEstado().servidores.find(
+    (candidato) => candidato.id === id
+  );
+
+  if (
+    servidor?.disponible &&
+    (servidor.conocido || codigoComparado === true)
+  ) {
+    conectar(id);
+  }
+});
+
+// =====================================================
+// VENTANA PRINCIPAL
+// =====================================================
+
+// Las ventanas solo muestran Stock Papel.
+function bloquearNavegacion(ventana) {
+  ventana.webContents.setWindowOpenHandler(() => ({ action: "deny" }));
+
+  ventana.webContents.on("will-navigate", (evento, destino) => {
+    if (
+      URL.parse(destino)?.origin !==
+      URL.parse(ventana.webContents.getURL())?.origin
+    ) {
+      evento.preventDefault();
+    }
+  });
+}
+
+function crearVentanaPrincipal(nombre) {
+  const ventana = new BrowserWindow({
+    width: 1400,
+    height: 900,
+    minWidth: 1000,
+    minHeight: 700,
+    show: false,
+    autoHideMenuBar: true,
+    title: `Stock Papel - ${nombre}`,
+    icon: ICONO,
+    webPreferences: {
+      preload: path.join(__dirname, "preload.js"),
+      contextIsolation: true,
+      nodeIntegration: false,
+    },
+  });
+
+  bloquearNavegacion(ventana);
+
+  // El título muestra a qué servidor está conectada.
+  ventana.on("page-title-updated", (evento) => evento.preventDefault());
+
+  ventana.on("closed", () => {
+    if (mainWindow === ventana) {
+      mainWindow = null;
+    }
+  });
+
+  return ventana;
+}
+
+async function conectar(id) {
+  const servidor = encontrados.get(id);
+
+  // Al cambiar de servidor, la ventana anterior sigue abierta
+  // hasta que la nueva esté lista.
+  const anterior = mainWindow;
+  if (anterior && id === claveDe(servidorActual())) {
+    selector.close();
+    anterior.focus();
+    return;
+  }
+
+  terminarBusqueda();
+  fase = "conectando";
+  aviso = "";
+  actualizarSelector();
+
+  if (servidor.huella) {
+    aceptadas.add(servidor.huella);
+  }
+
+  const nueva = crearVentanaPrincipal(servidor.nombre);
+  conexiones.set(nueva.webContents, servidor);
+  let error = null;
+
+  try {
+    await nueva.loadURL(servidor.url);
+  } catch (fallo) {
+    error = fallo;
+    console.error("Error cargando la interfaz:", fallo.message);
+  }
+
+  fase = "lista";
+
+  // Falló, o se cerró la ventana de selección mientras conectaba.
+  if (error || !selector) {
+    if (!nueva.isDestroyed()) {
+      nueva.destroy();
+    }
+
+    if (selector) {
+      automatico = false;
+      abrirSelector(`No se pudo conectar con "${servidor.nombre}".`);
+    }
+
+    return;
+  }
+
+  mainWindow = nueva;
+
+  // La interfaz pudo haberlo reencontrado en otra dirección.
+  if (servidor.huella) {
+    guardarConocido(ARCHIVO(), servidorActual());
+  }
+
+  nueva.show();
+
+  if (anterior && !anterior.isDestroyed()) {
+    anterior.destroy();
+  }
+
+  selector.close();
+}
+
+// =====================================================
+// AJUSTES DESDE LA INTERFAZ
+// =====================================================
+
+const desdePrincipal = (evento) =>
+  Boolean(mainWindow) && evento.sender === mainWindow.webContents;
+
+ipcMain.handle("servidor:obtener-ajustes", (evento) =>
+  desdePrincipal(evento)
+    ? {
+        nombre: servidorActual().nombre,
+        ip: servidorActual().ip,
+        autoconectar: leerConocidos(ARCHIVO()).autoconectar,
+      }
+    : null
+);
+
+ipcMain.handle(
+  "servidor:guardar-autoconectar",
+  (evento, autoconectar) =>
+    desdePrincipal(evento) &&
+    typeof autoconectar === "boolean" &&
+    guardarAutoconectar(ARCHIVO(), autoconectar)
+);
+
+ipcMain.handle("servidor:cambiar", (evento) => {
+  if (desdePrincipal(evento) && fase !== "conectando") {
+    automatico = false;
+    abrirSelector();
+  }
+});
+
+// =====================================================
+// REENCONTRAR EL SERVIDOR
+// =====================================================
+//
+// Lo pide la interfaz ya abierta cuando pierde la conexión. Solo sirve
+// el mismo servidor, aunque haya cambiado de dirección.
+//
+// =====================================================
+
+async function reencontrarServidor(ventana) {
+  const servidor = conexiones.get(ventana);
+
+  if (
+    !servidor?.huella ||
+    (await comprobarServidor(servidor.url, servidor.huella))
+  ) {
+    return servidor;
+  }
+
+  const nuevo = await new Promise((resolve) => {
+    const detener = escucharServidores(async (candidato) => {
+      if (
+        candidato.huella !== servidor.huella ||
+        !(await comprobarServidor(candidato.url, candidato.huella))
+      ) {
+        return false;
+      }
+
+      terminar(candidato);
+      return true;
+    }, new Set([servidor.huella]));
+
+    const limite = setTimeout(() => terminar(null), ESPERA_REENCUENTRO);
+
+    function terminar(resultado) {
+      clearTimeout(limite);
+      detener();
+      resolve(resultado);
+    }
+  });
+
+  if (!nuevo) {
+    return null;
+  }
+
+  const actualizado = { ...servidor, ...nuevo };
+
+  conexiones.set(ventana, actualizado);
+
+  // Mientras se buscaba pudo haberse elegido otro servidor.
+  if (mainWindow?.webContents === ventana) {
+    guardarConocido(ARCHIVO(), actualizado);
+  }
+
+  return actualizado;
+}
+
+ipcMain.handle("buscar-servidor", (evento) =>
+  conexiones.has(evento.sender)
+    ? reencontrarServidor(evento.sender)
+    : null
+);
 
 // =====================================================
 // ELECTRON
 // =====================================================
 
-app.whenReady().then(
-  async () => {
+app.whenReady().then(() => {
+  // -2: rechazar. No se consulta a Windows, porque el
+  // certificado es propio del servidor.
+  session.defaultSession.setCertificateVerifyProc((peticion, responder) => {
+    let coincide = false;
 
-    // -2: rechazar. No se consulta a Windows, porque el
-    // certificado es propio del servidor.
+    try {
+      coincide = aceptadas.has(huellaDe(peticion.certificate.data));
+    } catch {}
 
-    session.defaultSession.setCertificateVerifyProc(
-      (peticion, responder) => {
+    responder(coincide ? 0 : -2);
+  });
 
-        let coincide = false;
+  abrirSelector();
+});
 
-        try {
-          coincide =
-            huellaConfiada !== null &&
-            huellaDe(peticion.certificate.data) === huellaConfiada;
-        } catch {}
-
-        responder(
-          coincide
-            ? 0
-            : -2
-        );
-
-      }
-    );
-
-    createWindow();
-
-    await conectarServidor();
-
-
-    app.on(
-      "activate",
-      () => {
-
-        if (
-          BrowserWindow
-            .getAllWindows()
-            .length === 0
-        ) {
-
-          createWindow();
-
-        }
-
-      }
-    );
-
-  }
-);
-
-
-// =====================================================
-// CIERRE
-// =====================================================
-
-app.on(
-  "window-all-closed",
-  () => {
-
-    if (
-      process.platform !== "darwin"
-    ) {
-
-      app.quit();
-
-    }
-
-  }
-);
+app.on("window-all-closed", () => {
+  app.quit();
+});
