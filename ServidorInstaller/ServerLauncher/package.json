@@ -12,24 +12,21 @@
     "dist": "electron-builder --win"
   },
   "devDependencies": {
-    "electron": "38.8.6",
-    "electron-builder": "^26.15.3"
+    "electron": "45.8.3",
+    "electron-builder": "^26.18.0"
   },
   "build": {
     "appId": "com.stockpapel.server",
     "productName": "Stock Papel Server",
-
     "directories": {
       "output": "dist"
     },
-
     "files": [
       "main.js",
       "preload.js",
       "renderer/**/*",
       "package.json"
     ],
-
     "extraResources": [
       {
         "from": "icon.ico",
@@ -68,12 +65,10 @@
         "to": "Tools"
       }
     ],
-
     "win": {
       "target": "nsis",
       "icon": "icon.ico"
     },
-
     "nsis": {
       "oneClick": false,
       "allowToChangeInstallationDirectory": true,
@@ -81,9 +76,8 @@
       "createStartMenuShortcut": true
     }
   },
-
   "allowScripts": {
-    "electron@38.8.6": true,
+    "electron@45.8.3": true,
     "electron-winstaller@5.4.0": true
   }
 }
