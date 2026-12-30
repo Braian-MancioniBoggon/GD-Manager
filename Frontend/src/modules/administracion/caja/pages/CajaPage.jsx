@@ -10,8 +10,6 @@ import {
     Input,
     FormControl,
     FormLabel,
-    InputGroup,
-    InputLeftElement,
     Icon,
     useDisclosure,
     AlertDialog,
@@ -21,10 +19,10 @@ import {
     AlertDialogBody,
     AlertDialogFooter,
     Divider,
+    useToast,
 } from "@chakra-ui/react";
 
 import {
-    FiDollarSign,
     FiPlus,
     FiEdit,
     FiTrash2,
@@ -45,8 +43,15 @@ import ModalAgregarIngreso from "../components/modals/ModalAgregarIngreso";
 import ModalAgregarEgreso from "../components/modals/ModalAgregarEgreso";
 import ModalAgregarGastoBanco from "../components/modals/ModalAgregarGastoBanco";
 import ModalAgregarCheque from "../components/modals/ModalAgregarCheque";
+import { describirTipoCheque } from "../../cheques/utils/tipoCheque";
+import { useUsuario } from "../../../auth/context/UsuarioContext";
+import InputImporte from "../../../../shared/components/InputImporte";
+import { parsearNumero } from "../../../../shared/utils/importes";
+import { obtenerDiaCaja } from "../../../../shared/utils/fechas";
 
 export default function CajaPage({ cajaId = null, modoConsulta = false, onVolver }) {
+
+    const { tienePermiso } = useUsuario();
 
     const [
         caja,
@@ -132,6 +137,22 @@ export default function CajaPage({ cajaId = null, modoConsulta = false, onVolver
     ] = useState(null);
 
     const cancelarConfirmacionRef = useRef(null);
+
+    const toast = useToast();
+
+    // Un error al eliminar o cerrar no debe ocultar la caja:
+    // se avisa sin reemplazar la pantalla.
+    const mostrarErrorAccion = (error, mensaje) => {
+        toast({
+            title: mensaje,
+            description:
+                error.response?.data?.mensaje ||
+                "Ocurrió un error inesperado.",
+            status: "error",
+            duration: 6000,
+            isClosable: true,
+        });
+    };
 
 
     // ========================================
@@ -234,10 +255,7 @@ export default function CajaPage({ cajaId = null, modoConsulta = false, onVolver
         } catch (error) {
             console.error("Error eliminando cheque:", error);
         
-            setError(
-                error.response?.data?.mensaje ||
-                "No se pudo eliminar el cheque."
-            );
+            mostrarErrorAccion(error, "No se pudo eliminar el cheque.");
         }
     };
 
@@ -359,10 +377,7 @@ export default function CajaPage({ cajaId = null, modoConsulta = false, onVolver
         } catch (error) {
             console.error("Error eliminando ingreso:", error);
 
-            setError(
-                error.response?.data?.mensaje ||
-                "No se pudo eliminar el ingreso."
-            );
+            mostrarErrorAccion(error, "No se pudo eliminar el ingreso.");
         }
     };
 
@@ -424,10 +439,7 @@ export default function CajaPage({ cajaId = null, modoConsulta = false, onVolver
         } catch (error) {
             console.error("Error eliminando egreso:", error);
 
-            setError(
-                error.response?.data?.mensaje ||
-                "No se pudo eliminar el egreso."
-            );
+            mostrarErrorAccion(error, "No se pudo eliminar el egreso.");
         }
     };
 
@@ -484,10 +496,7 @@ export default function CajaPage({ cajaId = null, modoConsulta = false, onVolver
         } catch (error) {
             console.error("Error eliminando gasto por banco:", error);
 
-            setError(
-                error.response?.data?.mensaje ||
-                "No se pudo eliminar el gasto."
-            );
+            mostrarErrorAccion(error, "No se pudo eliminar el gasto.");
         }
     };
 
@@ -625,7 +634,7 @@ export default function CajaPage({ cajaId = null, modoConsulta = false, onVolver
                 }
 
                 const importe =
-                    Number(
+                    parsearNumero(
                         saldoInicial
                     );
 
@@ -742,7 +751,7 @@ export default function CajaPage({ cajaId = null, modoConsulta = false, onVolver
             setCaja(respuesta.data.caja || { ...caja, estado: "CERRADA" });
         } catch (error) {
             console.error("Error cerrando caja:", error);
-            setError(error.response?.data?.mensaje || "No se pudo cerrar la caja.");
+            mostrarErrorAccion(error, "No se pudo cerrar la caja.");
         } finally {
             setCargando(false);
         }
@@ -1002,34 +1011,12 @@ export default function CajaPage({ cajaId = null, modoConsulta = false, onVolver
                                         Saldo inicial
                                     </FormLabel>
 
-                                    <InputGroup>
-
-                                        <InputLeftElement
-                                            pointerEvents="none"
-                                        >
-
-                                            <Icon
-                                                as={FiDollarSign}
-                                                color="gray.400"
-                                            />
-
-                                        </InputLeftElement>
-
-                                        <Input
-                                            type="number"
-                                            min="0"
-                                            placeholder="Ej. 150000"
-                                            value={
-                                                saldoInicial
-                                            }
-                                            onChange={(e) =>
-                                                setSaldoInicial(
-                                                    e.target.value
-                                                )
-                                            }
-                                        />
-
-                                    </InputGroup>
+                                    <InputImporte
+                                        bg="white"
+                                        placeholder="Ej. 150.000"
+                                        value={saldoInicial}
+                                        onChange={setSaldoInicial}
+                                    />
 
                                 </FormControl>
 
@@ -1068,8 +1055,13 @@ export default function CajaPage({ cajaId = null, modoConsulta = false, onVolver
                                 abriendoCaja
                             }
                             loadingText="Abriendo..."
+                            isDisabled={
+                                !tienePermiso("crear_caja")
+                            }
                         >
-                            Abrir caja
+                            {tienePermiso("crear_caja")
+                                ? "Abrir caja"
+                                : "No tenés permiso para abrir la caja"}
                         </Button>
 
                     </Box>
@@ -1089,6 +1081,9 @@ export default function CajaPage({ cajaId = null, modoConsulta = false, onVolver
 
     const estaAbierta =
         caja.estado === "ABIERTA" && !modoConsulta;
+
+    const puedeEditar =
+        estaAbierta && tienePermiso("editar_caja");
 
 
     const cheques =
@@ -1175,7 +1170,7 @@ export default function CajaPage({ cajaId = null, modoConsulta = false, onVolver
 
                     </Box>
 
-                    {boton && estaAbierta && (
+                    {boton && puedeEditar && (
 
                         <Button
                             size="sm"
@@ -1348,7 +1343,7 @@ export default function CajaPage({ cajaId = null, modoConsulta = false, onVolver
                                             justify="flex-end"
                                         >
                                         
-                                            {estaAbierta && (
+                                            {puedeEditar && (
                                             
                                                 <>
                                                     <Button
@@ -1467,7 +1462,7 @@ export default function CajaPage({ cajaId = null, modoConsulta = false, onVolver
                             color="gray.800"
                         >
                             {modoConsulta && caja
-                                ? `Caja Cerrada — ${formatearFecha(caja.fecha)}`
+                                ? `${caja.estado === "CERRADA" ? "Caja Cerrada" : "Caja sin cerrar"} — ${formatearFecha(obtenerDiaCaja(caja))}`
                                 : "Caja"
                             }
                         </Text>
@@ -1485,7 +1480,7 @@ export default function CajaPage({ cajaId = null, modoConsulta = false, onVolver
 
                     <Flex align="center" gap={3}>
 
-                    {estaAbierta && !modoConsulta && (
+                    {estaAbierta && tienePermiso("cerrar_caja") && (
                         <Button
                             colorScheme="red"
                             variant="solid"
@@ -1636,7 +1631,7 @@ export default function CajaPage({ cajaId = null, modoConsulta = false, onVolver
                             color="gray.500"
                             textTransform="uppercase"
                         >
-                            Cheques
+                            Cheques pendientes
                         </Text>
 
                         <Text
@@ -1730,7 +1725,7 @@ export default function CajaPage({ cajaId = null, modoConsulta = false, onVolver
 
                         </Box>
 
-                        {estaAbierta && (
+                        {puedeEditar && (
 
                             <Button
                                 size="sm"
@@ -1924,16 +1919,18 @@ export default function CajaPage({ cajaId = null, modoConsulta = false, onVolver
                                                     <Text fontSize="sm" color="gray.600">
                                                         {formatearFecha(ingreso.contable)}
                                                     </Text>
-                                                    <Button
-                                                        size="xs"
-                                                        variant="ghost"
-                                                        colorScheme="blue"
-                                                        onClick={() => iniciarEdicionContable(ingreso)}
-                                                        title="Editar fecha contable"
-                                                        aria-label={`Editar fecha contable de ${ingreso.cliente}`}
-                                                    >
-                                                        <Icon as={FiEdit} />
-                                                    </Button>
+                                                    {tienePermiso("editar_caja") && (
+                                                        <Button
+                                                            size="xs"
+                                                            variant="ghost"
+                                                            colorScheme="blue"
+                                                            onClick={() => iniciarEdicionContable(ingreso)}
+                                                            title="Editar fecha contable"
+                                                            aria-label={`Editar fecha contable de ${ingreso.cliente}`}
+                                                        >
+                                                            <Icon as={FiEdit} />
+                                                        </Button>
+                                                    )}
                                                 </Flex>
                                             )}
 
@@ -1982,7 +1979,7 @@ export default function CajaPage({ cajaId = null, modoConsulta = false, onVolver
                                                 justify="flex-end"
                                             >
                                             
-                                                {estaAbierta && (
+                                                {puedeEditar && (
                                                 
                                                     <>
                                                         <Button
@@ -2099,13 +2096,13 @@ export default function CajaPage({ cajaId = null, modoConsulta = false, onVolver
 
                         </Box>
 
-                        {estaAbierta && (
+                        {puedeEditar && tienePermiso("crear_cheque") && (
 
                             <Button
                                 size="sm"
                                 colorScheme="red"
-                                onClick={
-                                    abrirCheque
+                                onClick={() =>
+                                    abrirCheque()
                                 }
                             >
                                 Agregar cheque
@@ -2290,6 +2287,13 @@ export default function CajaPage({ cajaId = null, modoConsulta = false, onVolver
                                                     }
                                                 </Text>
 
+                                                <Text
+                                                    fontSize="xs"
+                                                    color="gray.500"
+                                                >
+                                                    {describirTipoCheque(cheque)}
+                                                </Text>
+
                                             </Box>
 
 
@@ -2332,7 +2336,23 @@ export default function CajaPage({ cajaId = null, modoConsulta = false, onVolver
                                                     justify="flex-end"
                                                 >
                                                 
-                                                    {estaAbierta &&
+                                                    {cheque &&
+                                                        cheque.estado !== "PENDIENTE" && (
+
+                                                        <Badge
+                                                            colorScheme={
+                                                                cheque.estado === "DEPOSITADO"
+                                                                    ? "blue"
+                                                                    : "green"
+                                                            }
+                                                        >
+                                                            {cheque.estado}
+                                                        </Badge>
+
+                                                    )}
+
+                                                    {puedeEditar &&
+                                                        tienePermiso("editar_cheque") &&
                                                         cheque?.estado === "PENDIENTE" && (
                                                         
                                                         <>
@@ -2395,7 +2415,7 @@ export default function CajaPage({ cajaId = null, modoConsulta = false, onVolver
                                     fontWeight="700"
                                     color="gray.700"
                                 >
-                                    Total:{" "}
+                                    Total pendientes:{" "}
                                     {formatearImporte(
                                         caja.totalCheques
                                     )}
@@ -2500,7 +2520,7 @@ export default function CajaPage({ cajaId = null, modoConsulta = false, onVolver
 
                         </Box>
 
-                        {estaAbierta && (
+                        {puedeEditar && (
 
                             <Button
                                 size="sm"
@@ -2683,7 +2703,7 @@ export default function CajaPage({ cajaId = null, modoConsulta = false, onVolver
                                                 justify="flex-end"
                                             >
                                             
-                                                {estaAbierta && (
+                                                {puedeEditar && (
                                                 
                                                     <>
                                                         <Button

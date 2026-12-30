@@ -33,8 +33,13 @@ import api from "../../../../shared/services/api";
 import ModalDetalleCheque from "../components/modals/ModalDetalleCheque";
 import ModalEditarCheque from "../components/modals/ModalEditarCheque";
 import ModalCambiarEstadoCheque from "../components/modals/ModalCambiarEstadoCheque";
+import { useUsuario } from "../../../auth/context/UsuarioContext";
+import { describirTipoCheque } from "../utils/tipoCheque";
+import { formatearFechaSinHora } from "../../../../shared/utils/fechas";
 
 export default function ChequesPage() {
+
+  const { tienePermiso } = useUsuario();
 
   const [
     cheques,
@@ -242,32 +247,6 @@ const finalizarCambioEstado = async () => {
       filtroEstado,
       busqueda,
     ]);
-
-
-  // ========================================
-  // FORMATEAR FECHA
-  // ========================================
-
-  const formatearFecha = (
-    fecha
-  ) => {
-
-    if (!fecha) {
-      return "-";
-    }
-
-    return new Date(
-      fecha
-    ).toLocaleDateString(
-      "es-AR",
-      {
-        day: "2-digit",
-        month: "2-digit",
-        year: "2-digit",
-      }
-    );
-
-  };
 
 
   // ========================================
@@ -749,6 +728,13 @@ const finalizarCambioEstado = async () => {
                           #{cheque.numero}
                         </Text>
 
+                        <Text
+                          fontSize="xs"
+                          color="gray.500"
+                        >
+                          {describirTipoCheque(cheque)}
+                        </Text>
+
                       </Box>
 
 
@@ -790,7 +776,7 @@ const finalizarCambioEstado = async () => {
                           fontSize="sm"
                           color="gray.600"
                         >
-                          {formatearFecha(
+                          {formatearFechaSinHora(
                             cheque.fechaVencimiento
                           )}
                         </Text>
@@ -869,22 +855,25 @@ const finalizarCambioEstado = async () => {
 
                           <>
 
-                            <Button
-                              size="sm"
-                              variant="ghost"
-                              onClick={() =>
-                                editarCheque(
-                                  cheque
-                                )
-                              }
-                              title="Editar cheque"
-                            >
-                              <Icon
-                                as={FiEdit}
-                              />
-                            </Button>
+                            {tienePermiso("editar_cheque") && (
+                              <Button
+                                size="sm"
+                                variant="ghost"
+                                onClick={() =>
+                                  editarCheque(
+                                    cheque
+                                  )
+                                }
+                                title="Editar cheque"
+                              >
+                                <Icon
+                                  as={FiEdit}
+                                />
+                              </Button>
+                            )}
 
-
+                            {tienePermiso("cambiar_estado_cheque") && (
+                            <>
                             <Button
                               size="sm"
                               variant="ghost"
@@ -917,6 +906,8 @@ const finalizarCambioEstado = async () => {
                                 as={FiSend}
                               />
                             </Button>
+                            </>
+                            )}
 
                           </>
 

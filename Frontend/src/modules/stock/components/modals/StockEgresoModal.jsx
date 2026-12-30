@@ -36,11 +36,15 @@ export default function StockEgresoModal({
   const [productoId, setProductoId] = useState("");
   const [cantidad, setCantidad] = useState("");
   const [observacion, setObservacion] = useState("");
+  const [guardando, setGuardando] = useState(false);
   const { refrescarStock } = useStock();  
 
+  // Se recarga en cada apertura para no mostrar datos viejos.
   useEffect(() => {
-    cargarProductos();
-  }, []);
+    if (isOpen) {
+      cargarProductos();
+    }
+  }, [isOpen]);
 
   useEffect(() => {
     if (!isOpen) {
@@ -103,9 +107,20 @@ export default function StockEgresoModal({
     setObservacion("");
   };
 
+  // No se puede cerrar mientras se está guardando.
+  const cerrar = () => {
+    if (!guardando) {
+      onClose();
+    }
+  };
+
   const guardarEgreso =
     async () => {
+      if (guardando) return;
+
       try {
+        setGuardando(true);
+
         await retirarPapel({
           productoId,
           cantidad: Number(cantidad),
@@ -129,13 +144,15 @@ export default function StockEgresoModal({
             "Error",
           status: "error",
         });
+      } finally {
+        setGuardando(false);
       }
     };
 
   return (
     <Modal
       isOpen={isOpen}
-      onClose={onClose}
+      onClose={cerrar}
     >
       <ModalOverlay />
 
@@ -284,7 +301,8 @@ export default function StockEgresoModal({
         <ModalFooter>
           <Button
             mr={3}
-            onClick={onClose}
+            onClick={cerrar}
+            isDisabled={guardando}
           >
             Cancelar
           </Button>
@@ -292,6 +310,8 @@ export default function StockEgresoModal({
           <Button
             colorScheme="orange"
             onClick={guardarEgreso}
+            isLoading={guardando}
+            isDisabled={!productoId || !cantidad}
           >
             Registrar Egreso
           </Button>

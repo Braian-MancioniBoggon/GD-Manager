@@ -36,6 +36,34 @@ function obtenerRangoDia(fecha) {
   };
 }
 
+// Redondea a centavos para que la suma de decimales no genere
+// diferencias mínimas (por ejemplo, un saldo de -0,00000000000006).
+function redondear(importe) {
+  return Math.round(Number(importe || 0) * 100) / 100 || 0;
+}
+
+// Día local en formato "AAAA-MM-DD".
+function obtenerDia(fecha) {
+  const anio = fecha.getFullYear();
+  const mes = String(fecha.getMonth() + 1).padStart(2, "0");
+  const dia = String(fecha.getDate()).padStart(2, "0");
+
+  return `${anio}-${mes}-${dia}`;
+}
+
+// Otro usuario guardó la caja o el cheque después de que se leyó.
+function esConflicto(error) {
+  return error?.name === "VersionError";
+}
+
+function responderConflicto(res) {
+  return res.status(409).json({
+    mensaje:
+      "Otro usuario modificó estos datos al mismo tiempo. " +
+      "No se guardó el cambio: revisalos y volvé a intentarlo.",
+  });
+}
+
 function calcularTotales(caja) {
   const totalIngresosV =
     caja.ingresos
@@ -59,12 +87,17 @@ function calcularTotales(caja) {
     totalIngresosV +
     totalIngresosB;
 
+  // Solo cuentan los pendientes: los depositados y
+  // entregados ya no están en la caja.
+  // Requiere que "cheques.chequeId" esté poblado.
   const totalCheques =
     caja.cheques.reduce(
       (total, item) =>
-        total + Number(
-          item.chequeId?.importe || 0
-        ),
+        item.chequeId?.estado === "PENDIENTE"
+          ? total + Number(
+              item.chequeId.importe || 0
+            )
+          : total,
       0
     );
 
@@ -103,27 +136,31 @@ function calcularTotales(caja) {
     totalFletes;
 
   const efectivo =
-    Number(caja.saldoInicial || 0) +
-    Number(caja.ingreso || 0) +
-    totalIngresos -
-    totalEgresosTodos;
+    redondear(
+      Number(caja.saldoInicial || 0) +
+      Number(caja.ingreso || 0) +
+      totalIngresos -
+      totalEgresosTodos
+    );
 
   const cajaChica =
-    efectivo -
-    Number(caja.aCajaFuerte || 0);
+    redondear(
+      efectivo -
+      Number(caja.aCajaFuerte || 0)
+    );
 
   return {
-    totalIngresosV,
-    totalIngresosB,
-    totalIngresos,
-    totalCheques,
+    totalIngresosV: redondear(totalIngresosV),
+    totalIngresosB: redondear(totalIngresosB),
+    totalIngresos: redondear(totalIngresos),
+    totalCheques: redondear(totalCheques),
 
-    totalEgresos,
-    totalEgresosBanco,
-    totalRetirosAdelantos,
-    totalFletes,
+    totalEgresos: redondear(totalEgresos),
+    totalEgresosBanco: redondear(totalEgresosBanco),
+    totalRetirosAdelantos: redondear(totalRetirosAdelantos),
+    totalFletes: redondear(totalFletes),
 
-    totalEgresosTodos,
+    totalEgresosTodos: redondear(totalEgresosTodos),
 
     efectivo,
 
@@ -143,10 +180,48 @@ function prepararCaja(caja) {
   };
 }
 
+// Devuelve la caja con sus cheques y usuarios cargados.
+// Sin esto, los cheques llegan solo como ID y suman $0.
+async function prepararCajaCompleta(caja) {
+  await caja.populate([
+    { path: "cheques.chequeId" },
+    { path: "usuarioApertura", select: "nombre color avatar" },
+    { path: "usuarioCierre", select: "nombre color avatar" },
+  ]);
+
+  return prepararCaja(caja);
+}
+
+function formatearPesos(importe) {
+  return Number(importe).toLocaleString("es-AR", {
+    style: "currency",
+    currency: "ARS",
+  });
+}
+
+// Devuelve un mensaje si el cambio deja la caja en negativo.
+// Se permiten los cambios que mejoran una caja que ya estaba en negativo,
+// para que se pueda corregir.
+function errorPorFondos(caja, disponible) {
+  const { cajaChica } = calcularTotales(caja);
+
+  if (cajaChica >= 0 || cajaChica >= disponible) {
+    return null;
+  }
+
+  return (
+    "La caja no puede quedar en negativo. " +
+    `Disponible: ${formatearPesos(disponible)}. ` +
+    `Con este cambio quedaría en ${formatearPesos(cajaChica)}.`
+  );
+}
+
 async function cerrarCajaInterna(caja, usuarioId) {
   if (!caja || caja.estado === "CERRADA") {
     return caja;
   }
+
+  await caja.populate("cheques.chequeId");
 
   const datos = prepararCaja(caja);
 
@@ -240,22 +315,6 @@ async function obtenerCajaActual(
           "nombre color avatar"
         );
 
-        // Solo cerrar automáticamente cuando se consulta
-      // la caja del día actual, sin una fecha histórica.
-      if (!req.query.fecha) {
-        const cajasAbiertasAnteriores = await Caja.find({
-          fecha: { $lt: inicio },
-          estado: "ABIERTA",
-        });
-      
-        for (const cajaAnterior of cajasAbiertasAnteriores) {
-          await cerrarCajaInterna(
-            cajaAnterior,
-            req.usuario._id
-          );
-        }
-      }
-
     if (!caja) {
       return res.json({
         caja: null,
@@ -291,10 +350,21 @@ async function obtenerCajas(
   try {
 
     const cajas =
-      await Caja.find({ estado: "CERRADA", })
+      await Caja.find({
+        $or: [
+          { estado: "CERRADA" },
+
+          // Cajas de días anteriores que quedaron sin cerrar.
+          { fecha: { $lt: obtenerRangoDia().inicio } },
+        ],
+      })
         .sort({
           fecha: -1,
         })
+        .populate(
+          "cheques.chequeId",
+          "importe estado"
+        )
         .populate(
           "usuarioApertura",
           "nombre color avatar"
@@ -405,10 +475,15 @@ async function crearCaja(
 
     const cajaExistente =
       await Caja.findOne({
-        fecha: {
-          $gte: inicio,
-          $lte: fin,
-        },
+        $or: [
+          { dia: obtenerDia(fechaCaja) },
+          {
+            fecha: {
+              $gte: inicio,
+              $lte: fin,
+            },
+          },
+        ],
       });
 
     if (cajaExistente) {
@@ -424,6 +499,19 @@ async function crearCaja(
       fecha: { $lt: inicio },
       estado: "ABIERTA",
     });
+
+    const cajaEnNegativo = cajasAbiertasAnteriores.find(
+      (item) => calcularTotales(item).cajaChica < 0
+    );
+
+    if (cajaEnNegativo) {
+      return res.status(409).json({
+        mensaje:
+          `La caja del ${cajaEnNegativo.fecha.toLocaleDateString("es-AR")} ` +
+          "quedó en negativo y no se puede cerrar. " +
+          "Hay que corregir sus movimientos antes de abrir una nueva.",
+      });
+    }
 
     for (const cajaAnterior of cajasAbiertasAnteriores) {
       await cerrarCajaInterna(
@@ -447,31 +535,69 @@ async function crearCaja(
         });
 
     // ========================================
-    // SI EXISTE UNA CAJA ANTERIOR
+    // SALDO INICIAL
     // ========================================
     //
-    // El saldo inicial es automáticamente
-    // la caja chica del día anterior.
+    // Si existe una caja anterior, es
+    // automáticamente su caja chica.
+    //
+    // Si es la primera caja, lo indica el usuario.
+    // NO asumimos saldo 0.
     //
     // ========================================
+
+    let saldo = null;
 
     if (cajaAnterior) {
 
-      const datosAnterior =
-        prepararCaja(
+      saldo =
+        calcularTotales(
           cajaAnterior
-        );
+        ).cajaChica;
 
-      const saldo =
-        Number(
-          datosAnterior.cajaChica || 0
-        );
+    } else {
+
+      const saldoRecibido =
+        req.body?.saldoInicial;
+
+      if (
+        saldoRecibido !== undefined &&
+        saldoRecibido !== null &&
+        saldoRecibido !== ""
+      ) {
+
+        saldo =
+          Number(saldoRecibido);
+
+        if (
+          !Number.isFinite(saldo) ||
+          saldo < 0
+        ) {
+
+          return res.status(400).json({
+            mensaje:
+              "El saldo inicial no es válido",
+          });
+
+        }
+
+        saldo =
+          redondear(saldo);
+
+      }
+
+    }
+
+    if (saldo !== null) {
 
       const caja =
         await Caja.create({
 
           fecha:
             fechaCaja,
+
+          dia:
+            obtenerDia(fechaCaja),
 
           saldoInicial:
             saldo,
@@ -553,17 +679,15 @@ async function crearCaja(
     }
 
     // ========================================
-    // NO EXISTE CAJA ANTERIOR
+    // PRIMERA CAJA SIN SALDO INDICADO
     // ========================================
-    //
-    // NO asumimos saldo 0.
     //
     // El frontend deberá consultar al usuario
     // cuánto efectivo tiene para comenzar.
     //
     // ========================================
 
-    return res.status(200).json({
+    return res.status(409).json({
 
       requiereSaldoInicial:
         true,
@@ -574,6 +698,18 @@ async function crearCaja(
     });
 
   } catch (error) {
+
+    if (esConflicto(error)) {
+      return responderConflicto(res);
+    }
+
+    // Otro usuario abrió la caja en el mismo momento.
+    if (error?.code === 11000) {
+      return res.status(400).json({
+        mensaje:
+          "Ya existe una caja para esa fecha",
+      });
+    }
 
     console.error(
       "========================================"
@@ -648,8 +784,20 @@ async function actualizarIngresoManual(
       });
     }
 
+    const disponible =
+      calcularTotales(caja).cajaChica;
+
     caja.ingreso =
       importe;
+
+    const errorFondos =
+      errorPorFondos(caja, disponible);
+
+    if (errorFondos) {
+      return res.status(400).json({
+        mensaje: errorFondos,
+      });
+    }
 
     await caja.save();
 
@@ -668,10 +816,14 @@ async function actualizarIngresoManual(
       mensaje:
         "Ingreso actualizado",
       caja:
-        prepararCaja(caja),
+        await prepararCajaCompleta(caja),
     });
 
   } catch (error) {
+
+    if (esConflicto(error)) {
+      return responderConflicto(res);
+    }
 
     console.error(
       "Error actualizando ingreso:",
@@ -784,10 +936,14 @@ async function agregarIngreso(
       mensaje:
         "Ingreso agregado",
       caja:
-        prepararCaja(caja),
+        await prepararCajaCompleta(caja),
     });
 
   } catch (error) {
+
+    if (esConflicto(error)) {
+      return responderConflicto(res);
+    }
 
     console.error(
       "Error agregando ingreso:",
@@ -880,6 +1036,9 @@ async function actualizarIngreso(
       cuenta: ingreso.cuenta,
     };
 
+    const disponible =
+      calcularTotales(caja).cajaChica;
+
     ingreso.cliente =
       cliente.trim();
 
@@ -891,6 +1050,15 @@ async function actualizarIngreso(
 
     ingreso.cuenta =
       cuenta;
+
+    const errorFondos =
+      errorPorFondos(caja, disponible);
+
+    if (errorFondos) {
+      return res.status(400).json({
+        mensaje: errorFondos,
+      });
+    }
 
     await caja.save();
 
@@ -935,10 +1103,14 @@ async function actualizarIngreso(
         "Ingreso actualizado correctamente",
 
       caja:
-        prepararCaja(caja),
+        await prepararCajaCompleta(caja),
     });
 
   } catch (error) {
+
+    if (esConflicto(error)) {
+      return responderConflicto(res);
+    }
 
     console.error(
       "Error actualizando ingreso:",
@@ -1008,9 +1180,21 @@ async function eliminarIngreso(
         ingreso.cuenta,
     };
 
+    const disponible =
+      calcularTotales(caja).cajaChica;
+
     caja.ingresos.pull(
       req.params.ingresoId
     );
+
+    const errorFondos =
+      errorPorFondos(caja, disponible);
+
+    if (errorFondos) {
+      return res.status(400).json({
+        mensaje: errorFondos,
+      });
+    }
 
     await caja.save();
 
@@ -1039,10 +1223,14 @@ async function eliminarIngreso(
         "Ingreso eliminado correctamente",
 
       caja:
-        prepararCaja(caja),
+        await prepararCajaCompleta(caja),
     });
 
   } catch (error) {
+
+    if (esConflicto(error)) {
+      return responderConflicto(res);
+    }
 
     console.error(
       "Error eliminando ingreso:",
@@ -1120,10 +1308,14 @@ async function actualizarContable(
       mensaje:
         "Fecha contable actualizada",
       caja:
-        prepararCaja(caja),
+        await prepararCajaCompleta(caja),
     });
 
   } catch (error) {
+
+    if (esConflicto(error)) {
+      return responderConflicto(res);
+    }
 
     console.error(
       "Error actualizando contable:",
@@ -1226,9 +1418,21 @@ async function agregarEgreso(
         importeNumero,
     };
 
+    const disponible =
+      calcularTotales(caja).cajaChica;
+
     caja[categoria].push(
       nuevoEgreso
     );
+
+    const errorFondos =
+      errorPorFondos(caja, disponible);
+
+    if (errorFondos) {
+      return res.status(400).json({
+        mensaje: errorFondos,
+      });
+    }
 
     await caja.save();
 
@@ -1258,10 +1462,14 @@ async function agregarEgreso(
       mensaje:
         "Egreso agregado",
       caja:
-        prepararCaja(caja),
+        await prepararCajaCompleta(caja),
     });
 
   } catch (error) {
+
+    if (esConflicto(error)) {
+      return responderConflicto(res);
+    }
 
     console.error(
       "Error agregando egreso:",
@@ -1378,6 +1586,9 @@ async function actualizarEgreso(
         egreso.importe,
     };
 
+    const disponible =
+      calcularTotales(caja).cajaChica;
+
     egreso.proveedor =
       proveedor.trim();
 
@@ -1386,6 +1597,15 @@ async function actualizarEgreso(
 
     egreso.importe =
       importeNumero;
+
+    const errorFondos =
+      errorPorFondos(caja, disponible);
+
+    if (errorFondos) {
+      return res.status(400).json({
+        mensaje: errorFondos,
+      });
+    }
 
     await caja.save();
 
@@ -1443,10 +1663,14 @@ async function actualizarEgreso(
         "Egreso actualizado correctamente",
 
       caja:
-        prepararCaja(caja),
+        await prepararCajaCompleta(caja),
     });
 
   } catch (error) {
+
+    if (esConflicto(error)) {
+      return responderConflicto(res);
+    }
 
     console.error(
       "Error actualizando egreso:",
@@ -1582,10 +1806,14 @@ async function eliminarEgreso(
         "Egreso eliminado correctamente",
 
       caja:
-        prepararCaja(caja),
+        await prepararCajaCompleta(caja),
     });
 
   } catch (error) {
+
+    if (esConflicto(error)) {
+      return responderConflicto(res);
+    }
 
     console.error(
       "Error eliminando egreso:",
@@ -1682,10 +1910,14 @@ async function agregarGastoBanco(
       mensaje:
         "Gasto por banco agregado",
       caja:
-        prepararCaja(caja),
+        await prepararCajaCompleta(caja),
     });
 
   } catch (error) {
+
+    if (esConflicto(error)) {
+      return responderConflicto(res);
+    }
 
     console.error(
       "Error agregando gasto por banco:",
@@ -1821,10 +2053,14 @@ async function actualizarGastoBanco(
         "Gasto por banco actualizado correctamente",
 
       caja:
-        prepararCaja(caja),
+        await prepararCajaCompleta(caja),
     });
 
   } catch (error) {
+
+    if (esConflicto(error)) {
+      return responderConflicto(res);
+    }
 
     console.error(
       "Error actualizando gasto por banco:",
@@ -1922,10 +2158,14 @@ async function eliminarGastoBanco(
         "Gasto por banco eliminado correctamente",
 
       caja:
-        prepararCaja(caja),
+        await prepararCajaCompleta(caja),
     });
 
   } catch (error) {
+
+    if (esConflicto(error)) {
+      return responderConflicto(res);
+    }
 
     console.error(
       "Error eliminando gasto por banco:",
@@ -2047,7 +2287,17 @@ async function agregarCheque(
         cheque._id,
     });
 
-    await caja.save();
+    try {
+
+      await caja.save();
+
+    } catch (error) {
+
+      // Un cheque sin caja no se puede depositar ni entregar.
+      await Cheque.findByIdAndDelete(cheque._id);
+
+      throw error;
+    }
 
     // ========================================
     // REGISTRAR MOVIMIENTO
@@ -2115,6 +2365,10 @@ async function agregarCheque(
     });
 
   } catch (error) {
+
+    if (esConflicto(error)) {
+      return responderConflicto(res);
+    }
 
     console.error(
       "Error agregando cheque:",
@@ -2231,6 +2485,17 @@ async function actualizarCheque(
       });
     }
 
+    const clasificacion = validarTipoYCuenta(
+      tipo ?? cheque.tipo,
+      cuenta !== undefined ? cuenta : cheque.cuenta
+    );
+
+    if (clasificacion.error) {
+      return res.status(400).json({
+        mensaje: clasificacion.error,
+      });
+    }
+
     const datosAnteriores = {
       numero: cheque.numero,
       tipo: cheque.tipo,
@@ -2317,6 +2582,10 @@ async function actualizarCheque(
     });
 
   } catch (error) {
+
+    if (esConflicto(error)) {
+      return responderConflicto(res);
+    }
 
     console.error(
       "Error actualizando cheque:",
@@ -2442,9 +2711,27 @@ async function eliminarCheque(
     // ELIMINAR DOCUMENTO CHEQUE
     // ========================================
 
-    await Cheque.findByIdAndDelete(
-      chequeId
-    );
+    const chequeEliminado =
+      await Cheque.findOneAndDelete({
+        _id: chequeId,
+        estado: "PENDIENTE",
+      });
+
+    // Otro usuario lo depositó o entregó en el medio:
+    // el cheque vuelve a la caja.
+    if (!chequeEliminado) {
+
+      caja.cheques.push({
+        chequeId,
+      });
+
+      await caja.save();
+
+      return res.status(409).json({
+        mensaje:
+          "No se puede eliminar un cheque que ya fue depositado o entregado",
+      });
+    }
 
     // ========================================
     // REGISTRAR MOVIMIENTO
@@ -2502,6 +2789,10 @@ async function eliminarCheque(
     });
 
   } catch (error) {
+
+    if (esConflicto(error)) {
+      return responderConflicto(res);
+    }
 
     console.error(
       "Error eliminando cheque:",
@@ -2576,8 +2867,10 @@ async function actualizarCajaFuerte(
       importe;
 
     caja.cajaChica =
-      datos.efectivo -
-      importe;
+      redondear(
+        datos.efectivo -
+        importe
+      );
 
     await caja.save();
 
@@ -2600,10 +2893,14 @@ async function actualizarCajaFuerte(
       mensaje:
         "Caja fuerte actualizada",
       caja:
-        prepararCaja(caja),
+        await prepararCajaCompleta(caja),
     });
 
   } catch (error) {
+
+    if (esConflicto(error)) {
+      return responderConflicto(res);
+    }
 
     console.error(
       "Error actualizando caja fuerte:",
@@ -2646,8 +2943,19 @@ async function cerrarCaja(
       });
     }
 
+    await caja.populate("cheques.chequeId");
+
     const datos =
       prepararCaja(caja);
+
+    if (datos.cajaChica < 0) {
+      return res.status(400).json({
+        mensaje:
+          "No se puede cerrar la caja en negativo " +
+          `(${formatearPesos(datos.cajaChica)}). ` +
+          "Corregí los movimientos antes de cerrarla.",
+      });
+    }
 
     caja.cajaChica =
       datos.cajaChica;
@@ -2685,10 +2993,14 @@ async function cerrarCaja(
       mensaje:
         "Caja cerrada correctamente",
       caja:
-        prepararCaja(caja),
+        await prepararCajaCompleta(caja),
     });
 
   } catch (error) {
+
+    if (esConflicto(error)) {
+      return responderConflicto(res);
+    }
 
     console.error(
       "Error cerrando caja:",

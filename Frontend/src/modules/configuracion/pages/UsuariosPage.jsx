@@ -23,8 +23,11 @@ import ModalNuevoUsuario from "../../auth/components/modals/ModalNuevoUsuario";
 import {
   obtenerUsuarios,
 } from "../../auth/services/usuarioService";
+import { useUsuario } from "../../auth/context/UsuarioContext";
 
 export default function UsuariosPage() {
+
+  const { tienePermiso } = useUsuario();
 
   const [
     usuarios,
@@ -198,12 +201,14 @@ export default function UsuariosPage() {
 
           >
 
-            <TarjetaUsuario
-              agregar
-              onClick={
-                onOpen
-              }
-            />
+            {tienePermiso("crear_usuarios") && (
+              <TarjetaUsuario
+                agregar
+                onClick={
+                  onOpen
+                }
+              />
+            )}
 
             {usuariosFiltrados.map(
               (usuario) => (

@@ -33,6 +33,10 @@ import {
   useStock,
 } from "../../context/StockContext";
 
+import {
+  useUsuario,
+} from "../../../auth/context/UsuarioContext";
+
 
 export default function DetalleProducto({
 
@@ -63,6 +67,8 @@ export default function DetalleProducto({
     stock,
     cargando,
   } = useStock();
+
+  const { tienePermiso } = useUsuario();
 
 
   /*
@@ -664,6 +670,7 @@ export default function DetalleProducto({
 
                                   {/* INGRESO */}
 
+                                  {tienePermiso("ingresar_papel") && (
                                   <Tooltip
                                     label="Ingreso"
                                   >
@@ -714,10 +721,12 @@ export default function DetalleProducto({
                                     </Button>
 
                                   </Tooltip>
+                                  )}
 
 
                                   {/* EGRESO */}
 
+                                  {tienePermiso("retirar_papel") && (
                                   <Tooltip
                                     label="Egreso"
                                   >
@@ -757,10 +766,12 @@ export default function DetalleProducto({
                                     </Button>
 
                                   </Tooltip>
+                                  )}
 
 
                                   {/* AJUSTE */}
 
+                                  {tienePermiso("ajustar_stock") && (
                                   <Tooltip
                                     label="Ajuste"
                                   >
@@ -800,6 +811,7 @@ export default function DetalleProducto({
                                     </Button>
 
                                   </Tooltip>
+                                  )}
 
                                 </Flex>
 

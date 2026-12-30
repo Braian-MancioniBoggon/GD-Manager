@@ -120,6 +120,12 @@ const cajaSchema = new mongoose.Schema(
       required: true,
     },
 
+    // Día local "AAAA-MM-DD". Garantiza una sola caja por día.
+    // Las cajas anteriores a este campo no lo tienen.
+    dia: {
+      type: String,
+    },
+
     saldoInicial: {
       type: Number,
       required: true,
@@ -212,6 +218,10 @@ const cajaSchema = new mongoose.Schema(
   },
   {
     timestamps: true,
+
+    // Rechaza un guardado si otro usuario modificó
+    // la caja después de que se leyó.
+    optimisticConcurrency: true,
   }
 );
 
@@ -222,6 +232,18 @@ const cajaSchema = new mongoose.Schema(
 cajaSchema.index({
   fecha: 1,
 });
+
+cajaSchema.index(
+  {
+    dia: 1,
+  },
+  {
+    unique: true,
+    partialFilterExpression: {
+      dia: { $type: "string" },
+    },
+  }
+);
 
 cajaSchema.index({
   estado: 1,

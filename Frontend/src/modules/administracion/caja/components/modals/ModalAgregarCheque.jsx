@@ -23,6 +23,10 @@ import {
 } from "react";
 
 import api from "../../../../../shared/services/api";
+import InputImporte from "../../../../../shared/components/InputImporte";
+import { numeroParaEditar, parsearNumero } from "../../../../../shared/utils/importes";
+import CamposTipoCheque from "../../../cheques/components/CamposTipoCheque";
+import { faltaCuenta } from "../../../cheques/utils/tipoCheque";
 
 export default function ModalAgregarCheque({
   isOpen,
@@ -38,6 +42,16 @@ export default function ModalAgregarCheque({
   const [
     numero,
     setNumero,
+  ] = useState("");
+
+  const [
+    tipo,
+    setTipo,
+  ] = useState("CHEQUE");
+
+  const [
+    cuenta,
+    setCuenta,
   ] = useState("");
 
   const [
@@ -196,6 +210,14 @@ export default function ModalAgregarCheque({
               chequeEditar.numero || ""
           );
 
+          setTipo(
+              chequeEditar.tipo || "CHEQUE"
+          );
+
+          setCuenta(
+              chequeEditar.cuenta || ""
+          );
+
           setBanco(
               chequeEditar.banco || ""
           );
@@ -205,7 +227,7 @@ export default function ModalAgregarCheque({
           );
 
           setImporte(
-              chequeEditar.importe ?? ""
+              numeroParaEditar(chequeEditar.importe)
           );
 
           setFechaEmision(
@@ -252,6 +274,8 @@ export default function ModalAgregarCheque({
     () => {
 
       setNumero("");
+      setTipo("CHEQUE");
+      setCuenta("");
       setBanco("");
       setLibrador("");
       setImporte("");
@@ -313,8 +337,24 @@ export default function ModalAgregarCheque({
         return;
       }
 
+      if (faltaCuenta(tipo, cuenta)) {
+
+        toast({
+          title:
+            "Seleccioná la cuenta del cheque (B o V).",
+          status:
+            "warning",
+          duration:
+            3000,
+          isClosable:
+            true,
+        });
+
+        return;
+      }
+
       const importeNumero =
-        Number(importe);
+        parsearNumero(importe);
 
       if (
         Number.isNaN(
@@ -339,32 +379,28 @@ export default function ModalAgregarCheque({
 
       setGuardando(true);
 
+      const datosCheque = {
+        numero: numero.trim(),
+        tipo,
+        cuenta: tipo === "ECHEQ" ? null : cuenta,
+        banco: banco.trim(),
+        librador: librador.trim(),
+        importe: importeNumero,
+        fechaEmision,
+        fechaVencimiento,
+        observaciones: observaciones.trim(),
+      };
+
       try {
 
         const respuesta = chequeEditar?._id
           ? await api.put(
               `/caja/${caja._id}/cheques/${chequeEditar._id}`,
-              {
-                  numero: numero.trim(),
-                  banco: banco.trim(),
-                  librador: librador.trim(),
-                  importe: importeNumero,
-                  fechaEmision,
-                  fechaVencimiento,
-                  observaciones: observaciones.trim(),
-              }
+              datosCheque
           )
           : await api.post(
               `/caja/${caja._id}/cheques`,
-              {
-                  numero: numero.trim(),
-                  banco: banco.trim(),
-                  librador: librador.trim(),
-                  importe: importeNumero,
-                  fechaEmision,
-                  fechaVencimiento,
-                  observaciones: observaciones.trim(),
-              }
+              datosCheque
           );
 
         if (
@@ -379,7 +415,9 @@ export default function ModalAgregarCheque({
 
         toast({
           title:
-            "Cheque agregado correctamente.",
+            chequeEditar
+              ? "Cheque actualizado correctamente."
+              : "Cheque agregado correctamente.",
           status:
             "success",
           duration:
@@ -394,13 +432,15 @@ export default function ModalAgregarCheque({
       } catch (error) {
 
         console.error(
-          "Error agregando cheque:",
+          "Error guardando cheque:",
           error
         );
 
         toast({
           title:
-            "No se pudo agregar el cheque.",
+            chequeEditar
+              ? "No se pudo actualizar el cheque."
+              : "No se pudo agregar el cheque.",
           description:
             error.response?.data?.mensaje ||
             "Ocurrió un error inesperado.",
@@ -485,6 +525,14 @@ export default function ModalAgregarCheque({
             </FormControl>
 
 
+            <CamposTipoCheque
+              tipo={tipo}
+              cuenta={cuenta}
+              onCambiarTipo={setTipo}
+              onCambiarCuenta={setCuenta}
+            />
+
+
             {/* BANCO */}
 
             <FormControl isRequired>
@@ -549,16 +597,9 @@ export default function ModalAgregarCheque({
                 Importe
               </FormLabel>
 
-              <Input
-                type="number"
-                min="0"
+              <InputImporte
                 value={importe}
-                onChange={(e) =>
-                  setImporte(
-                    e.target.value
-                  )
-                }
-                placeholder=""
+                onChange={setImporte}
               />
 
             </FormControl>

@@ -34,11 +34,15 @@ export default function StockAjusteModal({
   const [productoId, setProductoId] = useState("");
   const [nuevoStock, setNuevoStock] = useState("");
   const [observacion, setObservacion] = useState("");
+  const [guardando, setGuardando] = useState(false);
   const { refrescarStock } = useStock();  
 
+  // Se recarga en cada apertura para no mostrar datos viejos.
   useEffect(() => {
-    cargarProductos();
-  }, []);
+    if (isOpen) {
+      cargarProductos();
+    }
+  }, [isOpen]);
 
   useEffect(() => {
     if (!isOpen) {
@@ -115,12 +119,28 @@ export default function StockAjusteModal({
     setObservacion("");
   };
 
+  // No se puede cerrar mientras se está guardando.
+  const cerrar = () => {
+    if (!guardando) {
+      onClose();
+    }
+  };
+
   const guardarAjuste = async () => {
+      if (guardando || !productoSeleccionado) return;
+
       try {
+        setGuardando(true);
+
         await ajustarStock({
           productoId,
           nuevoStock:
             Number(nuevoStock),
+
+          // El servidor rechaza el ajuste si el stock
+          // ya no es el que se ve en pantalla.
+          stockEsperado:
+            productoSeleccionado.hojas,
           observacion,
         });
 
@@ -141,6 +161,11 @@ export default function StockAjusteModal({
               ?.mensaje,
           status: "error",
         });
+
+        // Muestra el stock real antes de reintentar.
+        cargarProductos();
+      } finally {
+        setGuardando(false);
       }
     };
 
@@ -157,7 +182,7 @@ export default function StockAjusteModal({
   return (
     <Modal
       isOpen={isOpen}
-      onClose={onClose}
+      onClose={cerrar}
     >
       <ModalOverlay />
 
@@ -341,7 +366,8 @@ export default function StockAjusteModal({
         <ModalFooter>
           <Button
             mr={3}
-            onClick={onClose}
+            onClick={cerrar}
+            isDisabled={guardando}
           >
             Cancelar
           </Button>
@@ -349,8 +375,9 @@ export default function StockAjusteModal({
           <Button
               colorScheme="yellow"
               onClick={guardarAjuste}
+              isLoading={guardando}
               isDisabled={
-                !productoId ||
+                !productoSeleccionado ||
                 nuevoStock === ""
               }
             >

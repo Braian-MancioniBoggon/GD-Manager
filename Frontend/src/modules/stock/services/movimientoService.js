@@ -9,6 +9,16 @@ export const ingresarPapel = async (datos) => {
   return response.data;
 };
 
+// Registra todos los ítems o ninguno.
+export const ingresarPapelMasivo = async (datos) => {
+  const response = await api.post(
+    "/movimientos/ingreso-masivo",
+    datos
+  );
+
+  return response.data;
+};
+
 export const retirarPapel = async (datos) => {
   const response = await api.post(
     "/movimientos/egreso",

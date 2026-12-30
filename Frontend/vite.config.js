@@ -6,6 +6,13 @@ import path from "path";
 export default defineConfig({
   plugins: [react()],
   base: "./",
+  server: {
+    // En desarrollo, el navegador usa la dirección de Vite
+    // y las peticiones a la API se reenvían al backend local.
+    proxy: {
+      "/api": "http://127.0.0.1:5000",
+    },
+  },
   build: {
     outDir: path.resolve(__dirname, "../ServidorInstaller/Frontend/dist"),
     emptyOutDir: true,

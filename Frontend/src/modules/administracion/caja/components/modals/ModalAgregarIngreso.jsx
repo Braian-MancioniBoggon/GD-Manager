@@ -17,6 +17,8 @@ import {
 
 import { useEffect, useState } from "react";
 import api from "../../../../../shared/services/api";
+import InputImporte from "../../../../../shared/components/InputImporte";
+import { numeroParaEditar, parsearNumero } from "../../../../../shared/utils/importes";
 
 export default function ModalAgregarIngreso({
   isOpen,
@@ -56,7 +58,7 @@ export default function ModalAgregarIngreso({
         : "";
 
       setContable(fecha);
-      setImporte(ingresoEditar.importe ?? "");
+      setImporte(numeroParaEditar(ingresoEditar.importe));
       setCuenta(ingresoEditar.cuenta || "V");
     } else {
       setCliente("");
@@ -96,10 +98,11 @@ export default function ModalAgregarIngreso({
       return;
     }
 
+    const importeNumero = parsearNumero(importe);
+
     if (
-      importe === "" ||
-      !Number.isFinite(Number(importe)) ||
-      Number(importe) <= 0
+      Number.isNaN(importeNumero) ||
+      importeNumero <= 0
     ) {
       setError("Ingresá un importe válido.");
       return;
@@ -108,7 +111,7 @@ export default function ModalAgregarIngreso({
     const datos = {
       cliente: cliente.trim(),
       contable: contable || null,
-      importe: Number(importe),
+      importe: importeNumero,
       cuenta,
     };
 
@@ -193,13 +196,9 @@ export default function ModalAgregarIngreso({
 
             <FormControl isRequired>
               <FormLabel>Importe</FormLabel>
-              <Input
-                type="number"
-                min={0}
-                step="0.01"
-                placeholder="0"
+              <InputImporte
                 value={importe}
-                onChange={(e) => setImporte(e.target.value)}
+                onChange={setImporte}
               />
             </FormControl>
 

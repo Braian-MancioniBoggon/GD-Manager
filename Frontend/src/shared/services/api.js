@@ -1,4 +1,9 @@
 import axios from "axios";
+import {
+  EVENTO_SESION_VENCIDA,
+  borrarSesion,
+  obtenerToken,
+} from "../utils/sesion";
 
 
 // =====================================================
@@ -8,6 +13,33 @@ import axios from "axios";
 let servidorActual = null;
 
 let buscandoServidor = null;
+
+
+// =====================================================
+// UBICAR SERVIDOR
+// =====================================================
+//
+// Cliente de escritorio: Electron lo busca en la red.
+//
+// Navegador: es el mismo que entregó la página
+// (en desarrollo, Vite reenvía /api al backend).
+//
+// =====================================================
+
+async function ubicarServidor() {
+
+  if (window.stockPapel) {
+
+    return window.stockPapel
+      .buscarServidor();
+
+  }
+
+  return {
+    url: window.location.origin,
+  };
+
+}
 
 
 // =====================================================
@@ -28,8 +60,7 @@ async function obtenerServidor() {
   if (!buscandoServidor) {
 
     buscandoServidor =
-      window.stockPapel
-        .buscarServidor()
+      ubicarServidor()
         .finally(() => {
 
           buscandoServidor = null;
@@ -55,8 +86,7 @@ async function redescubrirServidor() {
   servidorActual = null;
 
   const servidor =
-    await window.stockPapel
-      .buscarServidor();
+    await ubicarServidor();
 
   servidorActual =
     servidor;
@@ -102,23 +132,19 @@ api.interceptors.request.use(
 
 
     // -------------------------------------------------
-    // USUARIO
+    // SESIÓN
     // -------------------------------------------------
 
-    const usuario =
-      JSON.parse(
-        localStorage.getItem(
-          "usuario"
-        )
-      );
+    const token =
+      obtenerToken();
 
     if (
-      usuario?._id
+      token &&
+      !config.headers.Authorization
     ) {
 
-      config.headers[
-        "x-usuario-id"
-      ] = usuario._id;
+      config.headers.Authorization =
+        `Bearer ${token}`;
 
     }
 
@@ -132,6 +158,26 @@ api.interceptors.request.use(
 // RESPONSE
 // =====================================================
 
+// Las pantallas muestran error.response.data.mensaje. Se completa
+// para que también avisen cuando el servidor no respondió.
+
+function rechazarSinRespuesta(
+  error,
+  mensaje
+) {
+
+  error.response = {
+    data: {
+      mensaje,
+    },
+  };
+
+  return Promise.reject(
+    error
+  );
+
+}
+
 api.interceptors.response.use(
 
   (response) => {
@@ -142,17 +188,32 @@ api.interceptors.response.use(
 
   async (error) => {
 
-    const config =
-      error.config;
+    // El servidor respondió: no es un problema de conexión.
 
+    if (error.response) {
 
-    // -------------------------------------------------
-    // ¿YA REINTENTAMOS?
-    // -------------------------------------------------
+      // Sesión vencida o cerrada. Se compara el token para que una
+      // respuesta demorada no cierre una sesión iniciada después.
 
-    if (
-      config?._servidorRedescubierto
-    ) {
+      const token =
+        obtenerToken();
+
+      if (
+        error.response.status === 401 &&
+        token &&
+        error.config?.headers?.Authorization ===
+          `Bearer ${token}`
+      ) {
+
+        borrarSesion();
+
+        window.dispatchEvent(
+          new Event(
+            EVENTO_SESION_VENCIDA
+          )
+        );
+
+      }
 
       return Promise.reject(
         error
@@ -160,17 +221,30 @@ api.interceptors.response.use(
 
     }
 
+    const config =
+      error.config;
 
-    // -------------------------------------------------
-    // ERROR DE CONEXIÓN
-    // -------------------------------------------------
+    // La petición no llegó a salir.
 
-    const errorDeConexion =
-      !error.response;
+    if (!config) {
 
+      return rechazarSinRespuesta(
+        error,
+        "No se encontró el servidor Stock Papel."
+      );
+
+    }
+
+    // Una consulta se puede repetir sin riesgo. Una operación no:
+    // el servidor pudo haberla registrado aunque la respuesta
+    // no haya llegado, y repetirla la duplicaría.
+
+    const sePuedeRepetir =
+      config.method === "get" ||
+      config.reintentable === true;
 
     if (
-      errorDeConexion
+      !config._servidorRedescubierto
     ) {
 
       try {
@@ -179,11 +253,17 @@ api.interceptors.response.use(
           "Servidor desconectado. Buscando nuevamente..."
         );
 
+        // También ante una operación, para que
+        // la próxima petición encuentre el servidor.
+
         const servidor =
           await redescubrirServidor();
 
 
-        if (servidor) {
+        if (
+          servidor &&
+          sePuedeRepetir
+        ) {
 
           console.log(
             "Nuevo servidor encontrado:",
@@ -214,9 +294,11 @@ api.interceptors.response.use(
 
     }
 
-
-    return Promise.reject(
-      error
+    return rechazarSinRespuesta(
+      error,
+      sePuedeRepetir
+        ? "No hubo respuesta del servidor. Intentá nuevamente."
+        : "No hubo respuesta del servidor. La operación pudo haberse registrado: verificalo antes de volver a cargarla."
     );
 
   }

@@ -16,6 +16,7 @@ import { nombrePermiso } from "../../../../shared/utils/formatoTexto";
 
 import { cambiarEstadoUsuario, } from "../../../auth/services/usuarioService";
 
+import { useUsuario } from "../../../auth/context/UsuarioContext";
 import ModalEditarUsuario from "./ModalEditarUsuario";
 
 import { imgUsuario, logo } from "../../../../shared/assets";
@@ -30,6 +31,8 @@ export default function UsuarioDetalle({
 
   const toast =
     useToast();
+
+  const { tienePermiso } = useUsuario();
 
   const {
     isOpen,
@@ -253,36 +256,31 @@ export default function UsuarioDetalle({
 
         <HStack>
 
-          <Button
-            colorScheme="blue"
-            onClick={onOpen}
-          >
+          {tienePermiso("editar_usuarios") && (
+            <Button
+              colorScheme="blue"
+              onClick={onOpen}
+            >
+              Editar
+            </Button>
+          )}
 
-            Editar
-
-          </Button>
-
-          <Button
-
-            colorScheme={
-              usuario.activo
-                ? "red"
-                : "green"
-            }
-
-            onClick={
-              cambiarEstado
-            }
-
-          >
-
-            {usuario.activo
-
-              ? "Desactivar"
-
-              : "Activar"}
-
-          </Button>
+          {tienePermiso("desactivar_usuarios") && (
+            <Button
+              colorScheme={
+                usuario.activo
+                  ? "red"
+                  : "green"
+              }
+              onClick={
+                cambiarEstado
+              }
+            >
+              {usuario.activo
+                ? "Desactivar"
+                : "Activar"}
+            </Button>
+          )}
 
         </HStack>
 

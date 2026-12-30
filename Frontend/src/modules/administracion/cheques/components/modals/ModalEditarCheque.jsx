@@ -18,6 +18,10 @@ import {
 import { useEffect, useState } from "react";
 
 import api from "../../../../../shared/services/api";
+import InputImporte from "../../../../../shared/components/InputImporte";
+import { numeroParaEditar, parsearNumero } from "../../../../../shared/utils/importes";
+import CamposTipoCheque from "../CamposTipoCheque";
+import { faltaCuenta } from "../../utils/tipoCheque";
 
 export default function ModalEditarCheque({
   isOpen,
@@ -39,6 +43,8 @@ export default function ModalEditarCheque({
     setFormulario,
   ] = useState({
     numero: "",
+    tipo: "CHEQUE",
+    cuenta: "",
     banco: "",
     librador: "",
     importe: "",
@@ -77,6 +83,12 @@ export default function ModalEditarCheque({
       numero:
         cheque.numero || "",
 
+      tipo:
+        cheque.tipo || "CHEQUE",
+
+      cuenta:
+        cheque.cuenta || "",
+
       banco:
         cheque.banco || "",
 
@@ -84,7 +96,7 @@ export default function ModalEditarCheque({
         cheque.librador || "",
 
       importe:
-        cheque.importe ?? "",
+        numeroParaEditar(cheque.importe),
 
       fechaEmision:
         convertirFechaInput(
@@ -156,8 +168,32 @@ export default function ModalEditarCheque({
 
     }
 
+    if (
+      faltaCuenta(
+        formulario.tipo,
+        formulario.cuenta
+      )
+    ) {
+
+      toast({
+        title:
+          "Falta la cuenta",
+        description:
+          "Seleccioná la cuenta del cheque (B o V).",
+        status:
+          "warning",
+        duration:
+          3000,
+        isClosable:
+          true,
+      });
+
+      return;
+
+    }
+
     const importe =
-      Number(
+      parsearNumero(
         formulario.importe
       );
 
@@ -219,6 +255,14 @@ export default function ModalEditarCheque({
           {
             numero:
               formulario.numero.trim(),
+
+            tipo:
+              formulario.tipo,
+
+            cuenta:
+              formulario.tipo === "ECHEQ"
+                ? null
+                : formulario.cuenta,
 
             banco:
               formulario.banco.trim(),
@@ -377,6 +421,17 @@ export default function ModalEditarCheque({
 
             </FormControl>
 
+            <CamposTipoCheque
+              tipo={formulario.tipo}
+              cuenta={formulario.cuenta}
+              onCambiarTipo={(valor) =>
+                cambiarCampo("tipo", valor)
+              }
+              onCambiarCuenta={(valor) =>
+                cambiarCampo("cuenta", valor)
+              }
+            />
+
             {/* BANCO */}
 
             <FormControl
@@ -441,17 +496,14 @@ export default function ModalEditarCheque({
                 Importe
               </FormLabel>
 
-              <Input
-                type="number"
-                min="0"
-                step="0.01"
+              <InputImporte
                 value={
                   formulario.importe
                 }
-                onChange={(e) =>
+                onChange={(valor) =>
                   cambiarCampo(
                     "importe",
-                    e.target.value
+                    valor
                   )
                 }
               />

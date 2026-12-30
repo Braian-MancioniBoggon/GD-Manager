@@ -19,6 +19,8 @@ import {
 } from "react";
 
 import api from "../../../../../shared/services/api";
+import InputImporte from "../../../../../shared/components/InputImporte";
+import { numeroParaEditar, parsearNumero } from "../../../../../shared/utils/importes";
 
 export default function ModalAgregarEgreso({
   isOpen,
@@ -114,7 +116,7 @@ export default function ModalAgregarEgreso({
           );
         
           setImporte(
-              egresoEditar.importe ?? ""
+              numeroParaEditar(egresoEditar.importe)
           );
         
       } else {
@@ -169,7 +171,7 @@ export default function ModalAgregarEgreso({
       detalle.trim();
 
     const importeNumero =
-      Number(importe);
+      parsearNumero(importe);
 
     if (!proveedorLimpio) {
 
@@ -375,17 +377,9 @@ export default function ModalAgregarEgreso({
                 Importe
               </FormLabel>
 
-              <Input
-                type="number"
-                min="0"
-                step="0.01"
+              <InputImporte
                 value={importe}
-                onChange={(e) =>
-                  setImporte(
-                    e.target.value
-                  )
-                }
-                placeholder="0"
+                onChange={setImporte}
               />
 
             </FormControl>

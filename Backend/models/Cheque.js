@@ -89,6 +89,10 @@ const chequeSchema = new mongoose.Schema(
   },
   {
     timestamps: true,
+
+    // Rechaza un guardado si otro usuario modificó
+    // el cheque después de que se leyó.
+    optimisticConcurrency: true,
   }
 );
 

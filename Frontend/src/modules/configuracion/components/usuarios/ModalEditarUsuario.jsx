@@ -228,21 +228,6 @@ export default function ModalEditarUsuario({
 
       }
 
-      console.log(
-        "Editando usuario:",
-        usuario._id
-      );
-
-      console.log(
-        "Rol enviado:",
-        rol
-      );
-
-      console.log(
-        "Datos enviados:",
-        body
-      );
-
       await editarUsuario(
         usuario._id,
         body

@@ -145,7 +145,17 @@ async function crearCheque(
         cheque._id,
     });
 
-    await caja.save();
+    try {
+
+      await caja.save();
+
+    } catch (error) {
+
+      // Un cheque sin caja no se puede depositar ni entregar.
+      await Cheque.findByIdAndDelete(cheque._id);
+
+      throw error;
+    }
 
     await MovimientoCheque.create({
       chequeId:
@@ -329,6 +339,13 @@ async function editarCheque(
       });
     }
 
+    if (cheque.estado !== "PENDIENTE") {
+      return res.status(400).json({
+        mensaje:
+          "Solo se pueden editar cheques pendientes",
+      });
+    }
+
     const camposPermitidos = [
       "numero",
       "tipo",
@@ -399,6 +416,13 @@ async function editarCheque(
     cambios.tipo = clasificacion.tipo;
     cambios.cuenta = clasificacion.cuenta;
 
+    const copiarDatos = () =>
+      Object.fromEntries(
+        camposPermitidos.map((campo) => [campo, cheque[campo]])
+      );
+
+    const datosAnteriores = copiarDatos();
+
     Object.assign(
       cheque,
       cambios
@@ -423,6 +447,11 @@ async function editarCheque(
 
       detalle:
         "Cheque editado",
+
+      datos: {
+        anterior: datosAnteriores,
+        nuevo: copiarDatos(),
+      },
     });
 
     return res.json({
@@ -432,6 +461,14 @@ async function editarCheque(
     });
 
   } catch (error) {
+
+    if (error?.name === "VersionError") {
+      return res.status(409).json({
+        mensaje:
+          "Otro usuario modificó el cheque al mismo tiempo. " +
+          "No se guardó el cambio: revisalo y volvé a intentarlo.",
+      });
+    }
 
     console.error(
       "Error editando cheque:",
@@ -455,7 +492,7 @@ async function depositarCheque(
 ) {
   try {
 
-    const cheque =
+    let cheque =
       await Cheque.findById(
         req.params.id
       );
@@ -501,13 +538,34 @@ async function depositarCheque(
     // ACTUALIZAR CHEQUE
     // ========================================
 
-    cheque.estado =
-      "DEPOSITADO";
+    // La condición evita que dos usuarios depositen
+    // y entreguen el mismo cheque a la vez.
 
-    cheque.fechaDeposito =
-      new Date();
+    cheque =
+      await Cheque.findOneAndUpdate(
+        {
+          _id: cheque._id,
+          estado: "PENDIENTE",
+        },
+        {
+          $set: {
+            estado: "DEPOSITADO",
+            fechaDeposito: new Date(),
+          },
+          $inc: { __v: 1 },
+        },
+        {
+          returnDocument: "after",
+          runValidators: true,
+        }
+      );
 
-    await cheque.save();
+    if (!cheque) {
+      return res.status(409).json({
+        mensaje:
+          "El cheque ya no está pendiente: otro usuario lo modificó",
+      });
+    }
 
     // ========================================
     // HISTORIAL DEL CHEQUE
@@ -594,7 +652,7 @@ async function entregarCheque(
 ) {
   try {
 
-    const cheque =
+    let cheque =
       await Cheque.findById(
         req.params.id
       );
@@ -656,16 +714,35 @@ async function entregarCheque(
     // ACTUALIZAR CHEQUE
     // ========================================
 
-    cheque.estado =
-      "ENTREGADO";
+    // La condición evita que dos usuarios depositen
+    // y entreguen el mismo cheque a la vez.
 
-    cheque.fechaEntrega =
-      new Date();
+    cheque =
+      await Cheque.findOneAndUpdate(
+        {
+          _id: cheque._id,
+          estado: "PENDIENTE",
+        },
+        {
+          $set: {
+            estado: "ENTREGADO",
+            fechaEntrega: new Date(),
+            entregadoA,
+          },
+          $inc: { __v: 1 },
+        },
+        {
+          returnDocument: "after",
+          runValidators: true,
+        }
+      );
 
-    cheque.entregadoA =
-      entregadoA;
-
-    await cheque.save();
+    if (!cheque) {
+      return res.status(409).json({
+        mensaje:
+          "El cheque ya no está pendiente: otro usuario lo modificó",
+      });
+    }
 
     // ========================================
     // HISTORIAL DEL CHEQUE

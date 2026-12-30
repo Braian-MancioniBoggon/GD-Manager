@@ -198,6 +198,7 @@ router.post(
   "/:id/cheques",
   auth,
   requierePermiso("editar_caja"),
+  requierePermiso("crear_cheque"),
   agregarCheque
 );
 
@@ -205,6 +206,7 @@ router.put(
   "/:id/cheques/:chequeId",
   auth,
   requierePermiso("editar_caja"),
+  requierePermiso("editar_cheque"),
   actualizarCheque
 );
 
@@ -212,6 +214,7 @@ router.delete(
   "/:id/cheques/:chequeId",
   auth,
   requierePermiso("editar_caja"),
+  requierePermiso("editar_cheque"),
   eliminarCheque
 );
 

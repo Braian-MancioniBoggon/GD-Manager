@@ -80,9 +80,7 @@ const [
 rol,
 setRol,
 ] =
-useState(
-"guillotinista"
-);
+useState("");
 
 const [
 roles,
@@ -132,6 +130,16 @@ async () => {
       error
     );
 
+    // Listar roles exige "administrar_roles". Quien solo puede
+    // crear usuarios conserva el rol que asigna el sistema por defecto.
+    setRoles([
+      {
+        _id: "guillotinista",
+        nombre: "guillotinista",
+        activo: true,
+      },
+    ]);
+
   }
 
 };
@@ -151,9 +159,7 @@ const limpiar =
     "logo"
   );
 
-  setRol(
-    "guillotinista"
-  );
+  setRol("");
 
 };
 
@@ -162,7 +168,8 @@ async () => {
 
   if (
     !nombre.trim() ||
-    !password
+    !password ||
+    !rol
   ) {
 
     toast({
@@ -314,6 +321,7 @@ isCentered
           </FormLabel>
 
           <Select
+            placeholder="Seleccioná un rol"
             value={
               rol
             }
@@ -337,7 +345,7 @@ isCentered
                     item._id
                   }
                   value={
-                    item._id
+                    item.nombre
                   }
                 >
                   {

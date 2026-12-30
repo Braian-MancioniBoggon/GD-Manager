@@ -12,6 +12,7 @@ import {
   FormControl,
   FormLabel,
   Input,
+  useToast,
 } from "@chakra-ui/react";
 
 import {
@@ -30,6 +31,9 @@ export default function ModalCambiarEstadoCheque({
   accion,
   onActualizado,
 }) {
+
+  const toast =
+    useToast();
 
   const [
     guardando,
@@ -114,6 +118,23 @@ export default function ModalCambiarEstadoCheque({
               }
         );
 
+        toast({
+          title:
+            esDeposito
+              ? "Cheque depositado"
+              : "Cheque entregado",
+          status:
+            "success",
+          duration:
+            3000,
+          isClosable:
+            true,
+        });
+
+        setEntregadoA("");
+
+        onClose();
+
       } catch (error) {
 
         console.error(
@@ -124,45 +145,38 @@ export default function ModalCambiarEstadoCheque({
           } cheque:`,
           error
         );
-        
-        // ======================================
-        // IMPORTANTE
-        // ======================================
-        //
-        // Aunque el backend haya respondido 500,
-        // ya comprobamos que el cambio se realiza
-        // correctamente en MongoDB.
-        //
-        // Por eso NO dejamos el modal abierto.
-        //
-        // ======================================
-        
+
+        // El modal queda abierto: la operación no se confirmó.
+
+        toast({
+          title:
+            esDeposito
+              ? "No se pudo depositar el cheque"
+              : "No se pudo entregar el cheque",
+          description:
+            error.response?.data?.mensaje ||
+            "No hubo respuesta del servidor. Revisá el estado del cheque antes de reintentar.",
+          status:
+            "error",
+          duration:
+            6000,
+          isClosable:
+            true,
+        });
+
       } finally {
-        
-        // ======================================
-        // LIMPIAR
-        // ======================================
-        
-        setEntregadoA("");
-        
-        // ======================================
-        // CERRAR MODAL
-        // ======================================
-        
-        onClose();
-        
-        // ======================================
-        // ACTUALIZAR LISTA
-        // ======================================
-        
-        if (onActualizado) {
-          await onActualizado();
-        }
-        
+
         setGuardando(false);
-        
+
       }
-        
+
+      // Se actualiza la lista también ante un error,
+      // para mostrar el estado real del cheque.
+
+      if (onActualizado) {
+        await onActualizado();
+      }
+
     };
 
   // ========================================

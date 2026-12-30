@@ -22,6 +22,8 @@ import StockCriticoWidget from "../widgets/stockCritico/StockCriticoWidget";
 import StockProximoWidget from "../widgets/StockProximoWidget";
 import AccesoDirecto from "../widgets/AccesoDirecto";
 import { useStockModal, } from "../../stock/context/StockModalContext";
+import { useUsuario } from "../../auth/context/UsuarioContext";
+import { LECTURA_STOCK } from "../../../shared/utils/permisos";
 
 export default function DashboardPage({
   onIrStock,
@@ -35,6 +37,8 @@ export default function DashboardPage({
     ingresoMasivo,
     nuevoProducto,
   } = useStockModal();
+
+  const { tienePermiso } = useUsuario();
 
   return (
 
@@ -65,65 +69,77 @@ export default function DashboardPage({
 
         <DashboardGrid>
 
-          <DashboardItem col={1}>
-            <AccesoDirecto 
-              tooltip='Nuevo papel'
-              icono={FiPlusCircle}
-              accionModal={
-                nuevoProducto.onOpen
-              }
-            />
-          </DashboardItem>
+          {tienePermiso("crear_producto") && (
+            <DashboardItem col={1}>
+              <AccesoDirecto 
+                tooltip='Nuevo papel'
+                icono={FiPlusCircle}
+                accionModal={
+                  nuevoProducto.onOpen
+                }
+              />
+            </DashboardItem>
+          )}
 
-          <DashboardItem col={1}>
-            <AccesoDirecto 
-              tooltip='Ingreso Masivo'
-              icono={FiArchive}
-              accionModal={
-                ingresoMasivo.onOpen
-              }
-            />
-          </DashboardItem>
+          {tienePermiso("ingresar_papel") && (
+            <DashboardItem col={1}>
+              <AccesoDirecto 
+                tooltip='Ingreso Masivo'
+                icono={FiArchive}
+                accionModal={
+                  ingresoMasivo.onOpen
+                }
+              />
+            </DashboardItem>
+          )}
 
-          <DashboardItem col={1}>
-            <AccesoDirecto 
-              tooltip='Ingreso'
-              icono={FiFilePlus}
-              accionModal={() =>
-                abrirIngreso()
-              }
-            />
-          </DashboardItem>
+          {tienePermiso("ingresar_papel") && (
+            <DashboardItem col={1}>
+              <AccesoDirecto 
+                tooltip='Ingreso'
+                icono={FiFilePlus}
+                accionModal={() =>
+                  abrirIngreso()
+                }
+              />
+            </DashboardItem>
+          )}
 
-          <DashboardItem col={1}>
-            <AccesoDirecto 
-              tooltip='Egreso'
-              icono={FiFileMinus}
-              accionModal={() =>
-                abrirEgreso()
-              }
-            />
-          </DashboardItem>
+          {tienePermiso("retirar_papel") && (
+            <DashboardItem col={1}>
+              <AccesoDirecto 
+                tooltip='Egreso'
+                icono={FiFileMinus}
+                accionModal={() =>
+                  abrirEgreso()
+                }
+              />
+            </DashboardItem>
+          )}
 
-          <DashboardItem col={1}>
-            <AccesoDirecto 
-              tooltip='Ajuste'
-              icono={FiRepeat}
-              accionModal={() =>
-                abrirAjuste()
-              }
-            />
-          </DashboardItem>
+          {tienePermiso("ajustar_stock") && (
+            <DashboardItem col={1}>
+              <AccesoDirecto 
+                tooltip='Ajuste'
+                icono={FiRepeat}
+                accionModal={() =>
+                  abrirAjuste()
+                }
+              />
+            </DashboardItem>
+          )}
 
-          <DashboardItem col={1}>
-            <AccesoDirecto 
-              tooltip='Historial'
-              icono={FiClipboard}
-              accionModal={
-                onIrHistorial
-              }
-            />
-          </DashboardItem>
+          {tienePermiso("ver_historial") && (
+            <DashboardItem col={1}>
+              <AccesoDirecto 
+                tooltip='Historial'
+                icono={FiClipboard}
+                accionModal={
+                  onIrHistorial
+                }
+              />
+            </DashboardItem>
+          )}
 
         </DashboardGrid>
 
@@ -138,31 +154,37 @@ export default function DashboardPage({
 
         <DashboardGrid>
 
-          <DashboardItem col={4}>
+          {tienePermiso(...LECTURA_STOCK) && (
+            <DashboardItem col={4}>
 
-            <StockProximoWidget
-              onIrStock={onIrStock}
-            />
+              <StockProximoWidget
+                onIrStock={onIrStock}
+              />
 
-          </DashboardItem>
-
-
-          <DashboardItem col={4}>
-
-            <StockCriticoWidget 
-              onIrStock={onIrStock}
-            />
-
-          </DashboardItem>
+            </DashboardItem>
+          )}
 
 
-          <DashboardItem col={4}>
+          {tienePermiso(...LECTURA_STOCK) && (
+            <DashboardItem col={4}>
 
-            <UltimosMovimientosWidget 
-              onIrHistorial={onIrHistorial}
-            />
+              <StockCriticoWidget 
+                onIrStock={onIrStock}
+              />
 
-          </DashboardItem>
+            </DashboardItem>
+          )}
+
+
+          {tienePermiso("ver_historial") && (
+            <DashboardItem col={4}>
+
+              <UltimosMovimientosWidget 
+                onIrHistorial={onIrHistorial}
+              />
+
+            </DashboardItem>
+          )}
 
         </DashboardGrid>
 

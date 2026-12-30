@@ -10,8 +10,6 @@ import {
   FormControl,
   FormLabel,
   Input,
-  NumberInput,
-  NumberInputField,
   VStack,
   useToast,
   Select,
@@ -20,6 +18,7 @@ import {
 import { useEffect, useState } from "react";
 import { crearProducto } from "../../services/productoService";
 import { useStock } from "../../context/StockContext";
+import { parsearNumero } from "../../../../shared/utils/importes";
 
 export default function StockNuevoProductoModal({
   isOpen,
@@ -35,6 +34,7 @@ export default function StockNuevoProductoModal({
   const [anchoCm, setAnchoCm] = useState("");
   const [altoCm, setAltoCm] = useState("");
   const [stockMinimo, setStockMinimo] = useState("");
+  const [guardando, setGuardando] = useState(false);
 
   useEffect(() => {
     if (!isOpen) {
@@ -51,16 +51,49 @@ export default function StockNuevoProductoModal({
     setStockMinimo("");
   };
 
+  // No se puede cerrar mientras se está guardando.
+  const cerrar = () => {
+    if (!guardando) {
+      onClose();
+    }
+  };
+
   const guardarProducto = async () => {
-    try {
-      await crearProducto({
-        tipo,
-        prioridad,
-        gramaje: Number(gramaje),
-        anchoCm: Number(anchoCm),
-        altoCm: Number(altoCm),
-        stockMinimo: Number(stockMinimo),
+    if (guardando) return;
+
+    const datos = {
+      tipo,
+      prioridad,
+      gramaje: parsearNumero(gramaje),
+      anchoCm: parsearNumero(anchoCm),
+      altoCm: parsearNumero(altoCm),
+      stockMinimo:
+        stockMinimo === ""
+          ? 0
+          : parsearNumero(stockMinimo),
+    };
+
+    if (
+      !tipo.trim() ||
+      !(datos.gramaje > 0) ||
+      !(datos.anchoCm > 0) ||
+      !(datos.altoCm > 0) ||
+      !Number.isInteger(datos.stockMinimo)
+    ) {
+      toast({
+        title: "Revisá los datos del papel",
+        description:
+          "Completá tipo, gramaje, ancho y alto. El stock mínimo debe ser un número entero.",
+        status: "warning",
       });
+
+      return;
+    }
+
+    try {
+      setGuardando(true);
+
+      await crearProducto(datos);
 
       toast({
         title: "Producto creado",
@@ -77,13 +110,15 @@ export default function StockNuevoProductoModal({
           "Error",
         status: "error",
       });
+    } finally {
+      setGuardando(false);
     }
   };
 
   return (
     <Modal
       isOpen={isOpen}
-      onClose={onClose}
+      onClose={cerrar}
     >
       <ModalOverlay />
 
@@ -142,16 +177,15 @@ export default function StockNuevoProductoModal({
                 Gramaje
               </FormLabel>
 
-              <NumberInput>
-                <NumberInputField
-                  value={gramaje}
-                  onChange={(e) =>
-                    setGramaje(
-                      e.target.value
-                    )
-                  }
-                />
-              </NumberInput>
+              <Input
+                inputMode="decimal"
+                value={gramaje}
+                onChange={(e) =>
+                  setGramaje(
+                    e.target.value
+                  )
+                }
+              />
             </FormControl>
 
             <FormControl>
@@ -159,16 +193,15 @@ export default function StockNuevoProductoModal({
                 Ancho (cm)
               </FormLabel>
 
-              <NumberInput>
-                <NumberInputField
-                  value={anchoCm}
-                  onChange={(e) =>
-                    setAnchoCm(
-                      e.target.value
-                    )
-                  }
-                />
-              </NumberInput>
+              <Input
+                inputMode="decimal"
+                value={anchoCm}
+                onChange={(e) =>
+                  setAnchoCm(
+                    e.target.value
+                  )
+                }
+              />
             </FormControl>
 
             <FormControl>
@@ -176,16 +209,15 @@ export default function StockNuevoProductoModal({
                 Alto (cm)
               </FormLabel>
 
-              <NumberInput>
-                <NumberInputField
-                  value={altoCm}
-                  onChange={(e) =>
-                    setAltoCm(
-                      e.target.value
-                    )
-                  }
-                />
-              </NumberInput>
+              <Input
+                inputMode="decimal"
+                value={altoCm}
+                onChange={(e) =>
+                  setAltoCm(
+                    e.target.value
+                  )
+                }
+              />
             </FormControl>
 
             <FormControl>
@@ -193,16 +225,15 @@ export default function StockNuevoProductoModal({
                 Stock mínimo
               </FormLabel>
 
-              <NumberInput>
-                <NumberInputField
-                  value={stockMinimo}
-                  onChange={(e) =>
-                    setStockMinimo(
-                      e.target.value
-                    )
-                  }
-                />
-              </NumberInput>
+              <Input
+                inputMode="decimal"
+                value={stockMinimo}
+                onChange={(e) =>
+                  setStockMinimo(
+                    e.target.value
+                  )
+                }
+              />
             </FormControl>
           </VStack>
         </ModalBody>
@@ -210,7 +241,8 @@ export default function StockNuevoProductoModal({
         <ModalFooter>
           <Button
             mr={3}
-            onClick={onClose}
+            onClick={cerrar}
+            isDisabled={guardando}
           >
             Cancelar
           </Button>
@@ -220,6 +252,7 @@ export default function StockNuevoProductoModal({
             onClick={
               guardarProducto
             }
+            isLoading={guardando}
           >
             Guardar
           </Button>

@@ -21,7 +21,7 @@ import { FiTrash2, FiEdit } from "react-icons/fi";
 
 import { useEffect, useState } from "react";
 import { obtenerProductos } from "../../services/productoService";
-import { ingresarPapel } from "../../services/movimientoService";
+import { ingresarPapelMasivo } from "../../services/movimientoService";
 import { titulo } from "../../../../shared/utils/formatoTexto";
 import { useStock } from "../../context/StockContext";
 
@@ -46,11 +46,15 @@ export default function StockIngresoMasivoModal({
   const [items, setItems] = useState([]);
   const [observacion, setObservacion] = useState("");
   const [editandoIndex, setEditandoIndex] = useState(null);
+  const [guardando, setGuardando] = useState(false);
   const { refrescarStock } = useStock();  
 
+  // Se recarga en cada apertura para no mostrar datos viejos.
   useEffect(() => {
-    cargarProductos();
-  }, []);
+    if (isOpen) {
+      cargarProductos();
+    }
+  }, [isOpen]);
 
   useEffect(() => {
 
@@ -109,8 +113,24 @@ export default function StockIngresoMasivoModal({
           (p) => p._id === productoId
         );
     
-      if (!productoId || !cantidad)
+      if (!producto || !cantidad)
         return;
+
+      const cantidadNumero = Number(cantidad);
+
+      if (
+        !Number.isSafeInteger(cantidadNumero) ||
+        cantidadNumero <= 0
+      ) {
+        toast({
+          title: "Cantidad no válida",
+          description:
+            "Ingresá un número entero mayor a cero, sin puntos ni comas.",
+          status: "warning",
+        });
+
+        return;
+      }
       
       const existente = items.find(
         (item, index) =>
@@ -126,21 +146,24 @@ export default function StockIngresoMasivoModal({
       
         if (sumar) {
         
+          // Si se estaba editando otro ítem, se quita:
+          // su cantidad pasa al registro existente.
           setItems(
-            items.map((item) =>
-              item.productoId === productoId
-                ? {
-                    ...item,
-                    cantidad:
-                      item.cantidad +
-                      Number(cantidad),
-                  }
-                : item
-            )
+            items
+              .filter((_, index) => index !== editandoIndex)
+              .map((item) =>
+                item.productoId === productoId
+                  ? {
+                      ...item,
+                      cantidad:
+                        item.cantidad +
+                        cantidadNumero,
+                    }
+                  : item
+              )
           );
         
-          setProductoId("");
-          setCantidad("");
+          limpiarItem();
         
           return;
         }
@@ -151,7 +174,7 @@ export default function StockIngresoMasivoModal({
 
       const nuevoItem = {
         productoId,
-        cantidad: Number(cantidad),
+        cantidad: cantidadNumero,
 
         descripcion:
           `${titulo(producto.tipo)} ${
@@ -186,14 +209,19 @@ export default function StockIngresoMasivoModal({
       setCantidad("");
     };
 
-  const limpiarFormulario = () => {
+  // Limpia solo el ítem que se está cargando.
+  const limpiarItem = () => {
     setTipo("");
     setGramaje("");
     setProductoId("");
     setCantidad("");
+    setEditandoIndex(null);
+  };
+
+  const limpiarFormulario = () => {
+    limpiarItem();
     setObservacion("");
     setItems([]);
-    setEditandoIndex(null);
   };
 
   const eliminarItem = (index) => {
@@ -203,8 +231,13 @@ export default function StockIngresoMasivoModal({
     );
 
     if (editandoIndex === index) {
-      limpiarFormulario();
-      setEditandoIndex(null);
+      limpiarItem();
+    } else if (
+      editandoIndex !== null &&
+      index < editandoIndex
+    ) {
+      // Los ítems siguientes se corrieron un lugar.
+      setEditandoIndex(editandoIndex - 1);
     }
 
   };
@@ -216,6 +249,8 @@ export default function StockIngresoMasivoModal({
     const producto = productos.find(
         (p) => p._id === item.productoId
       );
+
+    if (!producto) return;
   
     setTipo(producto.tipo);
   
@@ -243,8 +278,17 @@ export default function StockIngresoMasivoModal({
 
   };
 
+    // No se puede cerrar mientras se está guardando.
+    const cerrar = () => {
+      if (!guardando) {
+        onClose();
+      }
+    };
+
     const guardarIngresoMasivo =
       async () => {
+        if (guardando) return;
+
         try {
 
           if (
@@ -256,19 +300,15 @@ export default function StockIngresoMasivoModal({
             return;
           }
 
-          for (const item of items) {
+          setGuardando(true);
 
-            await ingresarPapel({
-              productoId:
-                item.productoId,
-
-              cantidad:
-                item.cantidad,
-
-              observacion:
-                "Ingreso masivo",
-            });
-          }
+          await ingresarPapelMasivo({
+            items: items.map((item) => ({
+              productoId: item.productoId,
+              cantidad: item.cantidad,
+            })),
+            observacion,
+          });
 
           toast({
             title: "Ingreso masivo completado",
@@ -286,9 +326,17 @@ export default function StockIngresoMasivoModal({
         } catch (error) {
 
           toast({
-            title: "Error",
+            title: "No se pudo registrar el ingreso masivo",
+            description:
+              error.response?.data?.mensaje,
             status: "error",
+            duration: 8000,
+            isClosable: true,
           });
+
+        } finally {
+
+          setGuardando(false);
 
         }
       };
@@ -296,7 +344,7 @@ export default function StockIngresoMasivoModal({
   return (
     <Modal
       isOpen={isOpen}
-      onClose={onClose}
+      onClose={cerrar}
     >
       <ModalOverlay />
 
@@ -337,7 +385,6 @@ export default function StockIngresoMasivoModal({
 
                   setGramaje("");
                   setProductoId("");
-                  setEditandoIndex(null);
                 }}
                 isDisabled={!!productoRapido}
               >
@@ -508,7 +555,8 @@ export default function StockIngresoMasivoModal({
         <ModalFooter>
           <Button
             mr={3}
-            onClick={onClose}
+            onClick={cerrar}
+            isDisabled={guardando}
           >
             Cancelar
           </Button>
@@ -518,7 +566,7 @@ export default function StockIngresoMasivoModal({
             colorScheme="red"
             variant="outline"
             onClick={vaciarLista}
-            isDisabled={items.length === 0}
+            isDisabled={items.length === 0 || guardando}
           >
             Vaciar lista
           </Button>
@@ -526,8 +574,10 @@ export default function StockIngresoMasivoModal({
           <Button
               colorScheme="green"
               onClick={guardarIngresoMasivo}
+              isLoading={guardando}
               isDisabled={
-                items.length === 0
+                items.length === 0 ||
+                editandoIndex !== null
               }
             >
               Registrar Todo ({items.length})

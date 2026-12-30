@@ -69,14 +69,14 @@ async () => {
 
   try {
 
-    const usuarioLogueado =
+    const sesion =
       await loginUsuario(
         usuario.nombre,
         password
       );
 
     login(
-      usuarioLogueado
+      sesion
     );
 
     onClose();

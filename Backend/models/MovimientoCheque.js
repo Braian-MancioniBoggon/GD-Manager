@@ -39,6 +39,12 @@ const movimientoChequeSchema = new mongoose.Schema(
       type: String,
       default: "",
     },
+
+    // Valores anteriores y nuevos de una edición.
+    datos: {
+      type: mongoose.Schema.Types.Mixed,
+      default: null,
+    },
   },
   {
     timestamps: true,

@@ -19,18 +19,15 @@ import {
 } from "@chakra-ui/react";
 import { FiEye, FiRefreshCw } from "react-icons/fi";
 import api from "../../../../shared/services/api";
+import {
+  formatearFechaSinHora,
+  obtenerDiaCaja,
+} from "../../../../shared/utils/fechas";
 
 const MESES = [
   "Enero", "Febrero", "Marzo", "Abril", "Mayo", "Junio",
   "Julio", "Agosto", "Septiembre", "Octubre", "Noviembre", "Diciembre",
 ];
-
-function fechaLocal(fecha) {
-  if (!fecha) return "—";
-  const valor = typeof fecha === "string" ? fecha.slice(0, 10) : new Date(fecha).toISOString().slice(0, 10);
-  const [anio, mes, dia] = valor.split("-");
-  return `${dia}/${mes}/${anio}`;
-}
 
 function moneda(valor) {
   return Number(valor || 0).toLocaleString("es-AR", {
@@ -64,23 +61,25 @@ export default function CajasAnterioresPage({ onSeleccionarCaja }) {
 
   useEffect(() => { cargarCajas(); }, []);
 
-  // Solo se consideran las cajas cerradas para construir el historial.
-  const cajasCerradas = useMemo(
-    () => cajas.filter((caja) => String(caja.estado || "").toUpperCase() === "CERRADA"),
+  // Incluye las cajas de días anteriores que quedaron sin cerrar.
+  const cajasConDia = useMemo(
+    () => cajas
+      .map((caja) => ({ ...caja, dia: obtenerDiaCaja(caja) }))
+      .filter((caja) => caja.dia),
     [cajas]
   );
 
   const anios = useMemo(() => [...new Set(
-    cajasCerradas.filter((caja) => caja.fecha).map((caja) => Number(String(caja.fecha).slice(0, 4)))
-  )].sort((a, b) => b - a), [cajasCerradas]);
+    cajasConDia.map((caja) => Number(caja.dia.slice(0, 4)))
+  )].sort((a, b) => b - a), [cajasConDia]);
 
   const mesesDisponibles = useMemo(() => [...new Set(
-    cajasCerradas
-      .filter((caja) => caja.fecha && Number(String(caja.fecha).slice(0, 4)) === Number(anio))
-      .map((caja) => Number(String(caja.fecha).slice(5, 7)))
-  )].sort((a, b) => a - b), [cajasCerradas, anio]);
+    cajasConDia
+      .filter((caja) => Number(caja.dia.slice(0, 4)) === Number(anio))
+      .map((caja) => Number(caja.dia.slice(5, 7)))
+  )].sort((a, b) => a - b), [cajasConDia, anio]);
 
-  // Mantiene el mes/año actual si hay cajas cerradas; si no, elige el registro más reciente.
+  // Mantiene el mes/año actual si hay cajas; si no, elige el registro más reciente.
   useEffect(() => {
     if (!anios.length) return;
     if (!anios.includes(Number(anio))) {
@@ -96,12 +95,10 @@ export default function CajasAnterioresPage({ onSeleccionarCaja }) {
     }
   }, [mesesDisponibles, anio]);
 
-  const cajasDelMes = useMemo(() => cajasCerradas.filter((caja) => {
-    if (!caja.fecha) return false;
-    const valor = String(caja.fecha).slice(0, 10);
-    const [anioCaja, mesCaja] = valor.split("-");
+  const cajasDelMes = useMemo(() => cajasConDia.filter((caja) => {
+    const [anioCaja, mesCaja] = caja.dia.split("-");
     return Number(anioCaja) === Number(anio) && Number(mesCaja) === Number(mes);
-  }).sort((a, b) => String(b.fecha).localeCompare(String(a.fecha))), [cajasCerradas, anio, mes]);
+  }).sort((a, b) => b.dia.localeCompare(a.dia)), [cajasConDia, anio, mes]);
 
   return (
     <Flex direction="column" minH="100vh" bg="gray.100">
@@ -137,15 +134,19 @@ export default function CajasAnterioresPage({ onSeleccionarCaja }) {
           ) : error ? (
             <Center p={10}><Text color="red.500">{error}</Text></Center>
           ) : cajasDelMes.length === 0 ? (
-            <Center p={12}><Text color="gray.500">{cajasCerradas.length ? `No hay cajas cerradas para ${MESES[Number(mes) - 1] || ""} de ${anio}.` : "Todavía no hay cajas cerradas en el historial."}</Text></Center>
+            <Center p={12}><Text color="gray.500">{cajasConDia.length ? `No hay cajas para ${MESES[Number(mes) - 1] || ""} de ${anio}.` : "Todavía no hay cajas en el historial."}</Text></Center>
           ) : (
             <Table variant="simple">
               <Thead bg="gray.50"><Tr><Th>Fecha</Th><Th>Estado</Th><Th isNumeric>Saldo inicial</Th><Th isNumeric>Ingresos</Th><Th isNumeric>Caja chica</Th><Th textAlign="right">Acción</Th></Tr></Thead>
               <Tbody>
                 {cajasDelMes.map((caja) => (
                   <Tr key={caja._id}>
-                    <Td fontWeight="600">{fechaLocal(caja.fecha)}</Td>
-                    <Td><Badge colorScheme="gray">Cerrada</Badge></Td>
+                    <Td fontWeight="600">{formatearFechaSinHora(caja.dia)}</Td>
+                    <Td>
+                      <Badge colorScheme={caja.estado === "CERRADA" ? "gray" : "orange"}>
+                        {caja.estado === "CERRADA" ? "Cerrada" : "Sin cerrar"}
+                      </Badge>
+                    </Td>
                     <Td isNumeric>{moneda(caja.saldoInicial)}</Td>
                     <Td isNumeric>{moneda(caja.totalIngresos ?? caja.ingreso)}</Td>
                     <Td isNumeric>{moneda(caja.cajaChica)}</Td>

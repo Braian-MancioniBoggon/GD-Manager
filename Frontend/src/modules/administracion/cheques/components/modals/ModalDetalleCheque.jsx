@@ -14,6 +14,12 @@ import {
   SimpleGrid,
 } from "@chakra-ui/react";
 
+import { describirTipoCheque } from "../../utils/tipoCheque";
+import {
+  formatearFechaSinHora,
+  formatearMomento,
+} from "../../../../../shared/utils/fechas";
+
 export default function ModalDetalleCheque({
   isOpen,
   onClose,
@@ -23,27 +29,6 @@ export default function ModalDetalleCheque({
   if (!cheque) {
     return null;
   }
-
-  // ========================================
-  // FORMATEAR FECHA
-  // ========================================
-
-  const formatearFecha = (fecha) => {
-
-    if (!fecha) {
-      return "-";
-    }
-
-    return new Date(fecha).toLocaleDateString(
-      "es-AR",
-      {
-        day: "2-digit",
-        month: "2-digit",
-        year: "numeric",
-      }
-    );
-
-  };
 
   // ========================================
   // FORMATEAR IMPORTE
@@ -208,6 +193,28 @@ export default function ModalDetalleCheque({
 
             </Box>
 
+            {/* TIPO */}
+
+            <Box>
+
+              <Text
+                fontSize="xs"
+                color="gray.500"
+                mb={1}
+              >
+                Tipo
+              </Text>
+
+              <Text
+                fontSize="sm"
+                fontWeight="600"
+                color="gray.800"
+              >
+                {describirTipoCheque(cheque)}
+              </Text>
+
+            </Box>
+
             {/* BANCO */}
 
             <Box>
@@ -316,7 +323,7 @@ export default function ModalDetalleCheque({
                 fontSize="sm"
                 color="gray.800"
               >
-                {formatearFecha(
+                {formatearFechaSinHora(
                   cheque.fechaEmision
                 )}
               </Text>
@@ -339,7 +346,7 @@ export default function ModalDetalleCheque({
                 fontSize="sm"
                 color="gray.800"
               >
-                {formatearFecha(
+                {formatearFechaSinHora(
                   cheque.fechaVencimiento
                 )}
               </Text>
@@ -364,7 +371,7 @@ export default function ModalDetalleCheque({
                   fontSize="sm"
                   color="gray.800"
                 >
-                  {formatearFecha(
+                  {formatearMomento(
                     cheque.fechaDeposito
                   )}
                 </Text>
@@ -391,7 +398,7 @@ export default function ModalDetalleCheque({
                   fontSize="sm"
                   color="gray.800"
                 >
-                  {formatearFecha(
+                  {formatearMomento(
                     cheque.fechaEntrega
                   )}
                 </Text>

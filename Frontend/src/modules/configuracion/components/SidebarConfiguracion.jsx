@@ -13,7 +13,7 @@ import {
 } from "react-icons/fi";
 
 export default function SidebarConfiguracion({
-
+  vistas,
   vista,
   setVista,
 
@@ -41,6 +41,7 @@ export default function SidebarConfiguracion({
         align="stretch"
       >
 
+        {vistas.includes("papeles") && (
         <Button
 
           justifyContent="start"
@@ -64,7 +65,9 @@ export default function SidebarConfiguracion({
         >
           Papeles
         </Button>
+        )}
 
+        {vistas.includes("usuarios") && (
         <Button
 
           justifyContent="start"
@@ -88,7 +91,9 @@ export default function SidebarConfiguracion({
         >
           Usuarios
         </Button>
+        )}
 
+        {vistas.includes("roles") && (
         <Button
 
           justifyContent="start"
@@ -112,6 +117,7 @@ export default function SidebarConfiguracion({
         >
           Roles
         </Button>
+        )}
 
       </VStack>
 

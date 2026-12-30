@@ -14,6 +14,35 @@ obtenerPermisosEfectivos,
 } =
 require("../middlewares/autorizacion");
 
+const {
+crearSesion,
+cerrarSesion,
+cerrarSesionesDe,
+} =
+require("../utils/sesiones");
+
+const {
+registrarIntento,
+olvidarIntentos,
+descontarIntento,
+} =
+require("../utils/limiteIntentos");
+
+const {
+puedeGestionar,
+permisosPotenciales,
+dejaSinAdministrador,
+} =
+require("../utils/privilegios");
+
+const INTENTOS_POR_USUARIO = 5;
+const INTENTOS_POR_EQUIPO = 30;
+
+const LARGO_MINIMO_PASSWORD = 6;
+
+const SIN_ADMINISTRADOR =
+"El sistema debe conservar al menos un administrador activo que gestione usuarios y roles";
+
 // =====================================================
 // UTILIDADES
 // =====================================================
@@ -33,6 +62,67 @@ permisosEfectivos;
 
 return respuesta;
 
+}
+
+// Los datos llegan del navegador: sin este control, un objeto
+// en lugar de un texto se interpreta como operador de MongoDB.
+function esTexto(valor) {
+  return (
+    typeof valor === "string" &&
+    valor.trim() !== ""
+  );
+}
+
+// bcrypt ignora lo que pase de 72 bytes.
+function errorDePassword(password) {
+  if (
+    typeof password !== "string" ||
+    password.length < LARGO_MINIMO_PASSWORD ||
+    Buffer.byteLength(password) > 72
+  ) {
+    return `La contraseña debe tener entre ${LARGO_MINIMO_PASSWORD} y 72 caracteres`;
+  }
+
+  return null;
+}
+
+function sonPermisosValidos(permisos) {
+  return (
+    permisos === undefined ||
+    (Array.isArray(permisos) &&
+      permisos.every((permiso) =>
+        permisosDisponibles.includes(permiso)
+      ))
+  );
+}
+
+// Errores comunes a crear y editar usuarios.
+function errorDeDatos({
+  nombre,
+  rol,
+  permisosOtorgados,
+  permisosRevocados,
+}) {
+  if (nombre !== undefined && !esTexto(nombre)) {
+    return "El nombre no es válido";
+  }
+
+  if (rol !== undefined && !esTexto(rol)) {
+    return "El rol seleccionado no existe";
+  }
+
+  if (
+    !sonPermisosValidos(permisosOtorgados) ||
+    !sonPermisosValidos(permisosRevocados)
+  ) {
+    return "Los permisos indicados no son válidos";
+  }
+
+  return null;
+}
+
+function responder(res, estado, mensaje) {
+  return res.status(estado).json({ mensaje });
 }
 
 async function obtenerRolUsuario(usuario) {
@@ -165,6 +255,14 @@ if (
 
 }
 
+const errorDatos =
+  errorDeDatos(req.body) ||
+  errorDePassword(password);
+
+if (errorDatos) {
+  return responder(res, 400, errorDatos);
+}
+
 const nombreNormalizado =
   nombre.trim();
 
@@ -234,13 +332,26 @@ const nuevo =
 
   });
 
-await nuevo.save();
-
 const permisosEfectivos =
   obtenerPermisosEfectivos(
     nuevo,
     rolUsuario
   );
+
+if (
+  !puedeGestionar(
+    req.permisosEfectivos,
+    permisosEfectivos
+  )
+) {
+  return responder(
+    res,
+    403,
+    "No podés otorgar permisos que no tenés"
+  );
+}
+
+await nuevo.save();
 
 res.json(
   respuestaUsuario(
@@ -275,7 +386,42 @@ try {
 const {
   nombre,
   password,
-} = req.body;
+} = req.body || {};
+
+if (
+  !esTexto(nombre) ||
+  typeof password !== "string"
+) {
+  return responder(
+    res,
+    400,
+    "Ingresá usuario y contraseña"
+  );
+}
+
+const claveEquipo =
+  `equipo|${req.ip}`;
+
+const claveUsuario =
+  `usuario|${req.ip}|${nombre.trim().toLowerCase()}`;
+
+const espera =
+  registrarIntento(
+    claveEquipo,
+    INTENTOS_POR_EQUIPO
+  ) ||
+  registrarIntento(
+    claveUsuario,
+    INTENTOS_POR_USUARIO
+  );
+
+if (espera) {
+  return responder(
+    res,
+    429,
+    `Demasiados intentos. Probá de nuevo en ${espera} min.`
+  );
+}
 
 const usuario =
   await Usuario.findOne({
@@ -285,12 +431,11 @@ const usuario =
   });
 
 if (!usuario) {
-
-  return res.status(401).json({
-    mensaje:
-      "Usuario no encontrado",
-  });
-
+  return responder(
+    res,
+    401,
+    "Usuario o contraseña incorrectos"
+  );
 }
 
 const coincide =
@@ -303,10 +448,13 @@ if (!coincide) {
 
   return res.status(401).json({
     mensaje:
-      "Contraseña incorrecta",
+      "Usuario o contraseña incorrectos",
   });
 
 }
+
+olvidarIntentos(claveUsuario);
+descontarIntento(claveEquipo);
 
 usuario.ultimoIngreso =
   new Date();
@@ -324,12 +472,19 @@ const permisosEfectivos =
     rol
   );
 
-res.json(
-  respuestaUsuario(
-    usuario,
-    permisosEfectivos
-  )
-);
+const token =
+  await crearSesion(
+    usuario._id
+  );
+
+res.json({
+  token,
+  usuario:
+    respuestaUsuario(
+      usuario,
+      permisosEfectivos
+    ),
+});
 
 } catch (error) {
 
@@ -339,7 +494,45 @@ res.status(500).json({
 });
 
 }
+};
 
+// =====================================================
+// CERRAR SESIÓN
+// =====================================================
+
+exports.logout = async (req, res) => {
+  try {
+    await cerrarSesion(req.sesion._id);
+
+    res.json({
+      mensaje: "Sesión cerrada",
+    });
+  } catch (error) {
+    res.status(500).json({
+      mensaje: error.message,
+    });
+  }
+};
+
+// =====================================================
+// MI PERFIL
+// =====================================================
+
+exports.obtenerMiPerfil = async (req, res) => {
+  try {
+    const rol = await obtenerRolUsuario(req.usuario);
+
+    res.json(
+      respuestaUsuario(
+        req.usuario,
+        obtenerPermisosEfectivos(req.usuario, rol)
+      )
+    );
+  } catch (error) {
+    res.status(500).json({
+      mensaje: error.message,
+    });
+  }
 };
 
 exports.obtenerUsuariosLogin = async (
@@ -353,7 +546,7 @@ exports.obtenerUsuariosLogin = async (
         activo: true,
       })
         .select(
-          "_id nombre color avatar rol"
+          "_id nombre color avatar"
         )
         .sort({
           nombre: 1,
@@ -387,6 +580,17 @@ const {
   color,
   avatar,
 } = req.body;
+
+if (
+  nombre !== undefined &&
+  !esTexto(nombre)
+) {
+  return responder(
+    res,
+    400,
+    "El nombre no es válido"
+  );
+}
 
 const usuario =
   await Usuario.findById(
@@ -510,6 +714,38 @@ if (
 
 }
 
+const errorPassword =
+  errorDePassword(nuevaPassword);
+
+if (
+  errorPassword ||
+  typeof passwordActual !== "string"
+) {
+  return responder(
+    res,
+    400,
+    errorPassword ||
+      "La contraseña actual es incorrecta"
+  );
+}
+
+const claveIntentos =
+  `password|${req.usuario._id}`;
+
+const espera =
+  registrarIntento(
+    claveIntentos,
+    INTENTOS_POR_USUARIO
+  );
+
+if (espera) {
+  return responder(
+    res,
+    429,
+    `Demasiados intentos. Probá de nuevo en ${espera} min.`
+  );
+}
+
 const usuario =
   await Usuario.findById(
     req.usuario._id
@@ -546,6 +782,14 @@ usuario.password =
   );
 
 await usuario.save();
+
+olvidarIntentos(claveIntentos);
+
+// Si alguien más conocía la contraseña, pierde el acceso.
+await cerrarSesionesDe(
+  usuario._id,
+  req.sesion._id
+);
 
 res.json({
   mensaje:
@@ -585,18 +829,43 @@ const {
   password,
 } = req.body;
 
+const errorDatos =
+  errorDeDatos(req.body) ||
+  (password
+    ? errorDePassword(password)
+    : null);
+
+if (errorDatos) {
+  return responder(res, 400, errorDatos);
+}
+
 const usuario =
   await Usuario.findById(
     req.params.id
   );
 
 if (!usuario) {
-
   return res.status(404).json({
     mensaje:
       "Usuario no encontrado",
   });
+}
 
+// Cambiar la contraseña de alguien permite entrar como esa persona.
+if (
+  !puedeGestionar(
+    req.permisosEfectivos,
+    permisosPotenciales(
+      usuario,
+      await obtenerRolUsuario(usuario)
+    )
+  )
+) {
+  return responder(
+    res,
+    403,
+    "No podés modificar a un usuario con más permisos que vos"
+  );
 }
 
 if (nombre) {
@@ -699,12 +968,49 @@ if (password) {
 
 }
 
-await usuario.save();
-
 const rolUsuario =
   await obtenerRolUsuario(
     usuario
   );
+
+if (
+  !puedeGestionar(
+    req.permisosEfectivos,
+    permisosPotenciales(
+      usuario,
+      rolUsuario
+    )
+  )
+) {
+  return responder(
+    res,
+    403,
+    "No podés otorgar permisos que no tenés"
+  );
+}
+
+if (
+  await dejaSinAdministrador({ usuario })
+) {
+  return responder(
+    res,
+    409,
+    SIN_ADMINISTRADOR
+  );
+}
+
+await usuario.save();
+
+if (password) {
+  const esPropio =
+    String(usuario._id) ===
+    String(req.usuario._id);
+
+  await cerrarSesionesDe(
+    usuario._id,
+    esPropio ? req.sesion._id : null
+  );
+}
 
 const permisosEfectivos =
   obtenerPermisosEfectivos(
@@ -768,10 +1074,40 @@ if (
 
 }
 
+if (
+  !puedeGestionar(
+    req.permisosEfectivos,
+    permisosPotenciales(
+      usuario,
+      await obtenerRolUsuario(usuario)
+    )
+  )
+) {
+  return responder(
+    res,
+    403,
+    "No podés modificar a un usuario con más permisos que vos"
+  );
+}
+
 usuario.activo =
   !usuario.activo;
 
+if (
+  await dejaSinAdministrador({ usuario })
+) {
+  return responder(
+    res,
+    409,
+    SIN_ADMINISTRADOR
+  );
+}
+
 await usuario.save();
+
+if (!usuario.activo) {
+  await cerrarSesionesDe(usuario._id);
+}
 
 res.json({
   mensaje:
@@ -904,6 +1240,30 @@ if (!nombre) {
 
 }
 
+if (
+  !esTexto(nombre) ||
+  !sonPermisosValidos(permisos)
+) {
+  return responder(
+    res,
+    400,
+    "Los datos del rol no son válidos"
+  );
+}
+
+if (
+  !puedeGestionar(
+    req.permisosEfectivos,
+    permisos || []
+  )
+) {
+  return responder(
+    res,
+    403,
+    "No podés otorgar permisos que no tenés"
+  );
+}
+
 const existe =
   await Rol.findOne({
     nombre:
@@ -969,18 +1329,43 @@ const {
   permisos,
 } = req.body;
 
+if (
+  (nombre !== undefined && !esTexto(nombre)) ||
+  !sonPermisosValidos(permisos)
+) {
+  return responder(
+    res,
+    400,
+    "Los datos del rol no son válidos"
+  );
+}
+
 const rol =
   await Rol.findById(
     req.params.id
   );
 
 if (!rol) {
-
   return res.status(404).json({
     mensaje:
       "Rol no encontrado",
   });
+}
 
+if (
+  !puedeGestionar(
+    req.permisosEfectivos,
+    [
+      ...rol.permisos,
+      ...(permisos || []),
+    ]
+  )
+) {
+  return responder(
+    res,
+    403,
+    "No podés modificar un rol ni otorgar permisos que superen los tuyos"
+  );
 }
 
 if (nombre) {
@@ -1030,6 +1415,16 @@ if (
 
 }
 
+if (
+  await dejaSinAdministrador({ rol })
+) {
+  return responder(
+    res,
+    409,
+    SIN_ADMINISTRADOR
+  );
+}
+
 await rol.save();
 
 res.json(
@@ -1073,9 +1468,31 @@ if (!rol) {
 
 }
 
+if (
+  !puedeGestionar(
+    req.permisosEfectivos,
+    rol.permisos
+  )
+) {
+  return responder(
+    res,
+    403,
+    "No podés modificar un rol con más permisos que vos"
+  );
+}
+
 rol.activo =
   !rol.activo;
 
+if (
+  await dejaSinAdministrador({ rol })
+) {
+  return responder(
+    res,
+    409,
+    SIN_ADMINISTRADOR
+  );
+}
 
 await rol.save();
 

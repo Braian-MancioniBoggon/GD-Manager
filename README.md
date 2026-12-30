@@ -125,7 +125,14 @@ Roles principales:
 * Guillotinista.
 * Espectador.
 
-Los permisos permiten controlar qué operaciones puede realizar cada usuario dentro del sistema.
+Los permisos permiten controlar qué operaciones puede realizar cada usuario dentro del sistema. El servidor los comprueba en cada petición; la interfaz solo oculta lo que el usuario no puede hacer.
+
+### Sesiones
+
+* Al iniciar sesión, el servidor entrega un token que dura 12 horas. La API lo exige en la cabecera `Authorization: Bearer <token>`.
+* Cerrar sesión, cambiar la contraseña o desactivar al usuario invalida sus sesiones.
+* Después de 5 contraseñas incorrectas, ese usuario queda bloqueado 15 minutos en ese equipo.
+* Las contraseñas nuevas deben tener al menos 6 caracteres.
 
 ## Administración
 
@@ -216,6 +223,14 @@ Vite proporcionará la dirección local correspondiente, normalmente:
 
 ```text
 http://localhost:5173
+```
+
+El backend tiene que estar iniciado en el puerto 5000: Vite le reenvía las peticiones a `/api`.
+
+Con el servidor instalado, la interfaz también se puede abrir desde un navegador de la red:
+
+```text
+http://IP-DEL-SERVIDOR:5000
 ```
 
 ---

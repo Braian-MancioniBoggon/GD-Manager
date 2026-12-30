@@ -11,6 +11,7 @@ import {
   Badge,
   Button,
   HStack,
+  useToast,
 } from "@chakra-ui/react";
 
 import {
@@ -21,7 +22,15 @@ import {
   useStock,
 } from "../../../stock/context/StockContext";
 
+import {
+  useUsuario,
+} from "../../../auth/context/UsuarioContext";
+
 import EditarProductoModal from "../EditarProductoModal";
+
+import {
+  cambiarEstadoTipo,
+} from "../../services/configuracionService";
 
 import {
   titulo,
@@ -31,6 +40,12 @@ export default function PapelDetalle({
   tipo,
   onVolver,
 }) {
+
+  const toast =
+    useToast();
+
+  const { tienePermiso } =
+    useUsuario();
 
   const {
     stock,
@@ -180,19 +195,9 @@ export default function PapelDetalle({
 
     try {
 
-      await fetch(
-        `http://localhost:5000/api/productos/tipo/${tipo}/estado`,
-        {
-          method: "PUT",
-
-          headers: {
-            "Content-Type": "application/json",
-          },
-
-          body: JSON.stringify({
-            activo: nuevoEstado,
-          }),
-        }
+      await cambiarEstadoTipo(
+        tipo,
+        nuevoEstado
       );
 
 
@@ -205,6 +210,19 @@ export default function PapelDetalle({
         "Error cambiando estado del papel",
         error
       );
+
+      toast({
+        title:
+          "No se pudo cambiar el estado del papel",
+        description:
+          error.response?.data?.mensaje,
+        status:
+          "error",
+        duration:
+          5000,
+        isClosable:
+          true,
+      });
 
     }
 
@@ -282,35 +300,24 @@ export default function PapelDetalle({
           </Box>
 
 
+          {tienePermiso("desactivar_producto") && (
           <Button
-
             colorScheme={
-
               papelActivo
-
                 ? "red"
-
                 : "green"
-
             }
-
             variant="outline"
-
             onClick={
               cambiarEstadoPapel
             }
-
           >
-
             {papelActivo
-
               ? "Desactivar papel"
-
               : "Activar papel"
-
             }
-
           </Button>
+          )}
 
         </HStack>
 
@@ -460,25 +467,19 @@ export default function PapelDetalle({
 
                       <Td>
 
+                        {tienePermiso("editar_producto") && (
                         <Button
-
                           size="sm"
-
                           variant="outline"
-
                           onClick={() =>
-
                             abrirEditar(
                               item
                             )
-
                           }
-
                         >
-
                           Editar
-
                         </Button>
+                        )}
 
                       </Td>
 

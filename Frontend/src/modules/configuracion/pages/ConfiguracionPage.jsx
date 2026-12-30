@@ -19,15 +19,32 @@ from "./UsuariosPage";
 import RolesPage
 from "./RolesPage";
 
+import { useUsuario }
+from "../../auth/context/UsuarioContext";
+
+import { GESTION_PAPELES }
+from "../../../shared/utils/permisos";
+
 export default function ConfiguracionPage(){
 
+  const { tienePermiso } = useUsuario();
+
+  const vistas = [
+    tienePermiso(...GESTION_PAPELES) && "papeles",
+    tienePermiso("administrar_usuarios") && "usuarios",
+    tienePermiso("administrar_roles") && "roles",
+  ].filter(Boolean);
+
   const [
-
-    vista,
-
+    vistaElegida,
     setVista,
+  ]=useState(null);
 
-  ]=useState("papeles");
+  // Los permisos pueden cambiar con la pantalla abierta.
+  const vista =
+    vistas.includes(vistaElegida)
+      ? vistaElegida
+      : vistas[0];
 
   return(
 
@@ -36,7 +53,7 @@ export default function ConfiguracionPage(){
     >
 
       <SidebarConfiguracion
-
+        vistas={vistas}
         vista={vista}
 
         setVista={setVista}

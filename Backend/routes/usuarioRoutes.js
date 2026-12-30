@@ -8,7 +8,8 @@ obtenerUsuarios,
 obtenerUsuariosLogin,
 crearUsuario,
 login,
-
+logout,
+obtenerMiPerfil,
 editarMiPerfil,
 cambiarMiPassword,
 
@@ -55,6 +56,18 @@ login
 // =====================================================
 // MI PERFIL
 // =====================================================
+
+router.post(
+"/logout",
+auth,
+logout
+);
+
+router.get(
+"/perfil",
+auth,
+obtenerMiPerfil
+);
 
 router.put(
 "/perfil",
@@ -153,8 +166,11 @@ obtenerPermisos
 router.get(
 "/roles",
 auth,
+// Quien crea o edita usuarios necesita elegir el rol.
 requierePermiso(
-"administrar_roles"
+"administrar_roles",
+"crear_usuarios",
+"editar_usuarios"
 ),
 obtenerRoles
 );

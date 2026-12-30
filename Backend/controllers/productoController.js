@@ -290,6 +290,11 @@ async function cambiarEstadoTipo(req, res) {
 
     const { activo } = req.body;
 
+    if (typeof activo !== "boolean") {
+      return res.status(400).json({
+        mensaje: "El estado indicado no es válido",
+      });
+    }
 
     await Producto.updateMany(
       {
@@ -343,12 +348,28 @@ const actualizarProducto = async (req, res) => {
       });
     }
 
+    // Activar o desactivar tiene su propio permiso.
+    if (activo !== undefined && activo !== producto.activo) {
+      if (typeof activo !== "boolean") {
+        return res.status(400).json({
+          mensaje: "El estado indicado no es válido",
+        });
+      }
+
+      if (!req.permisosEfectivos.includes("desactivar_producto")) {
+        return res.status(403).json({
+          mensaje: "No tenés permiso para activar o desactivar papeles",
+        });
+      }
+
+      producto.activo = activo;
+    }
+
     producto.gramaje = gramaje;
     producto.anchoCm = anchoCm;
     producto.altoCm = altoCm;
     producto.stockMinimo = stockMinimo;
     producto.prioridad = prioridad;
-    producto.activo = activo;
 
     const actualizado =
       await producto.save();

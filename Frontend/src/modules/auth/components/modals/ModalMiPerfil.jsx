@@ -262,14 +262,14 @@ export default function ModalMiPerfil({
     }
 
     if (
-      nuevaPassword.length < 4
+      nuevaPassword.length < 6
     ) {
 
       toast({
         title:
           "Contraseña demasiado corta",
         description:
-          "La contraseña debe tener al menos 4 caracteres.",
+          "La contraseña debe tener al menos 6 caracteres.",
         status: "warning",
       });
 

@@ -20,6 +20,8 @@ import {
 } from "react";
 
 import api from "../../../../../shared/services/api";
+import InputImporte from "../../../../../shared/components/InputImporte";
+import { numeroParaEditar, parsearNumero } from "../../../../../shared/utils/importes";
 
 export default function ModalAgregarGastoBanco({
   isOpen,
@@ -76,7 +78,7 @@ export default function ModalAgregarGastoBanco({
           );
 
           setTotal(
-              gastoEditar.total ?? ""
+              numeroParaEditar(gastoEditar.total)
           );
 
       } else {
@@ -127,7 +129,7 @@ export default function ModalAgregarGastoBanco({
       detalle.trim();
 
     const totalNumero =
-      Number(total);
+      parsearNumero(total);
 
     if (!detalleLimpio) {
 
@@ -350,17 +352,9 @@ export default function ModalAgregarGastoBanco({
                 Total
               </FormLabel>
 
-              <Input
-                type="number"
-                min="0"
-                step="0.01"
+              <InputImporte
                 value={total}
-                onChange={(e) =>
-                  setTotal(
-                    e.target.value
-                  )
-                }
-                placeholder="0"
+                onChange={setTotal}
               />
 
             </FormControl>

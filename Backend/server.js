@@ -12,10 +12,19 @@ const dashboardRoutes = require("./routes/dashboardRoutes");
 const { iniciarDiscovery, detenerDiscovery, } = require("./discovery/serverDiscovery");
 const cajaRoutes = require("./routes/cajaRoutes");
 const chequeRoutes = require("./routes/chequeRoutes");
+const { esOrigenPermitido } = require("./utils/origenes");
+
+const PORT =
+  Number(process.env.PORT) || 5000;
 
 const app = express();
 
-app.use(cors());
+app.use(
+  cors({
+    origin: (origen, responder) =>
+      responder(null, esOrigenPermitido(origen, PORT)),
+  })
+);
 app.use(express.json());
 
 
@@ -79,9 +88,6 @@ app.get(/.*/, (req, res) => {
 // ========================================
 // SERVIDOR
 // ========================================
-
-const PORT =
-  Number(process.env.PORT) || 5000;
 
 const server = app.listen(
   PORT,

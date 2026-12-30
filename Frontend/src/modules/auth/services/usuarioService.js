@@ -33,15 +33,41 @@ const res = await api.post(
 {
 nombre,
 password,
+},
+{
+// Iniciar sesión no modifica datos: se puede repetir.
+reintentable: true,
 }
 );
 
 return res.data;
 };
 
+// El token se indica aparte porque, cuando sale el pedido,
+// ya se borró de este equipo.
+export const cerrarSesion = async (token) => {
+await api.post(
+`${API}/logout`,
+null,
+{
+headers: {
+Authorization: `Bearer ${token}`,
+},
+}
+);
+};
+
 // =====================================================
 // MI PERFIL
 // =====================================================
+
+export const obtenerMiPerfil = async () => {
+const res = await api.get(
+`${API}/perfil`
+);
+
+return res.data;
+};
 
 export const editarMiPerfil = async (data) => {
 const res = await api.put(

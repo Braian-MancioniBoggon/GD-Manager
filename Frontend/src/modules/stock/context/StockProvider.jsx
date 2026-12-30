@@ -7,8 +7,14 @@ import {
 
 import StockContext from "./StockContext";
 import { obtenerStockCompleto } from "../services/stockService";
+import { useUsuario } from "../../auth/context/UsuarioContext";
+import { LECTURA_STOCK } from "../../../shared/utils/permisos";
 
 export default function StockProvider({ children }) {
+  const { usuarioActual, tienePermiso } = useUsuario();
+  const usuarioId = usuarioActual?._id;
+  const puedeVerStock = tienePermiso(...LECTURA_STOCK);
+
   const [stock, setStock] = useState([]);
   const [cargando, setCargando] = useState(true);
   const [stockRevision, setStockRevision] = useState(0);
@@ -31,10 +37,15 @@ export default function StockProvider({ children }) {
     setStockRevision(revision => revision + 1);
   }, []);
 
-  // Se ejecuta cada vez que cambia stockRevision
+  // Se ejecuta al iniciar sesión y cada vez que cambia stockRevision
   useEffect(() => {
-    cargarStock();
-  }, [stockRevision, cargarStock]);
+    if (usuarioId && puedeVerStock) {
+      cargarStock();
+    } else {
+      setStock([]);
+      setCargando(false);
+    }
+  }, [usuarioId, puedeVerStock, stockRevision, cargarStock]);
 
   // Memorizamos TODO el objeto del contexto, incluyendo los datos filtrados
   const contextValue = useMemo(() => {

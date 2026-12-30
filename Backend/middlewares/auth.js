@@ -1,56 +1,52 @@
 const Usuario = require("../models/Usuario");
+const { buscarSesion } = require("../utils/sesiones");
 
-module.exports = async (
-req,
-res,
-next
-) => {
+// Exige una sesión iniciada con contraseña:
+//   Authorization: Bearer <token>
+module.exports = async (req, res, next) => {
+  try {
+    const [, token] =
+      /^Bearer ([0-9a-f]{64})$/.exec(
+        req.headers.authorization || ""
+      ) || [];
 
-try {
+    if (!token) {
+      return res.status(401).json({
+        mensaje: "Iniciá sesión para continuar",
+      });
+    }
 
-const usuarioId =
-  req.headers["x-usuario-id"];
+    const sesion = await buscarSesion(token);
 
-if (!usuarioId) {
+    if (!sesion) {
+      return res.status(401).json({
+        mensaje: "La sesión venció. Volvé a iniciar sesión",
+      });
+    }
 
-  return res.status(401).json({
-    mensaje:
-      "Usuario no autenticado",
-  });
+    // Se consulta en cada pedido: desactivar un usuario
+    // o cambiar sus permisos tiene efecto inmediato.
+    const usuario = await Usuario.findOne({
+      _id: sesion.usuario,
+      activo: true,
+    }).select("-password");
 
-}
+    if (!usuario) {
+      return res.status(401).json({
+        mensaje: "Usuario no encontrado o inactivo",
+      });
+    }
 
-const usuario =
-  await Usuario.findOne({
-    _id: usuarioId,
-    activo: true,
-  });
+    req.sesion = sesion;
+    req.usuario = usuario;
+  } catch (error) {
+    console.error("Error en autenticación:", error);
 
-if (!usuario) {
+    // No es un 401: una falla de la base no debe cerrar la sesión.
+    return res.status(500).json({
+      mensaje: "No se pudo comprobar la sesión",
+    });
+  }
 
-  return res.status(401).json({
-    mensaje:
-      "Usuario no encontrado o inactivo",
-  });
-
-}
-
-req.usuario = usuario;
-
-next();
-
-} catch (error) {
-
-console.error(
-  "Error en autenticación:",
-  error
-);
-
-return res.status(401).json({
-  mensaje:
-    "No se pudo autenticar al usuario",
-});
-
-}
-
+  next();
 };
